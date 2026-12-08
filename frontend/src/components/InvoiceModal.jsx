@@ -2,11 +2,21 @@ import React from 'react';
 import { Printer, MessageCircle, X } from 'lucide-react';
 import { formatCurrency, buildWhatsAppUrl } from '../api.js';
 
-export default function InvoiceModal({ store, booking, onClose }) {
-  if (!booking || !store) return null;
+export default function InvoiceModal({ store, booking, bookings, onClose }) {
+  const list = Array.isArray(bookings) && bookings.length > 0 ? bookings : booking ? [booking] : [];
+  if (list.length === 0 || !store) return null;
 
-  const invoiceNo = `INV-${store.id}-${String(booking.id).padStart(4, '0')}`;
-  const issuedDate = booking.createdAt ? booking.createdAt.slice(0, 10) : new Date().toISOString().slice(0, 10);
+  const first = list[0];
+  const invoiceNo = `INV-${store.id}-${String(first.id).padStart(4, '0')}`;
+  const issuedDate = first.createdAt ? first.createdAt.slice(0, 10) : new Date().toISOString().slice(0, 10);
+
+  const totalBase = list.reduce((sum, b) => sum + Number(b.basePrice || 0), 0);
+  const totalDiscount = list.reduce((sum, b) => sum + Number(b.discountAmount || 0), 0);
+  const totalFinal = list.reduce((sum, b) => sum + Number(b.finalPrice || 0), 0);
+
+  const itemLines = list.map(
+    (b, i) => `${i + 1}. ${b.productName} (${b.productType} · ${b.productColor}) — ${formatCurrency(b.basePrice)}`
+  );
 
   const whatsappLines = [
     `*${store.name}* — Rental Invoice`,
@@ -16,27 +26,29 @@ export default function InvoiceModal({ store, booking, onClose }) {
     `-------------------------`,
     `Invoice No: ${invoiceNo}`,
     `Date: ${issuedDate}`,
-    `Customer: ${booking.customerName}${booking.customerPhone ? ` (${booking.customerPhone})` : ''}`,
+    `Customer: ${first.customerName}${first.customerPhone ? ` (${first.customerPhone})` : ''}`,
     `-------------------------`,
-    `Item: ${booking.productName} (${booking.productType} · ${booking.productColor})`,
-    `Function Date: ${booking.functionDate}`,
-    `Collection Date: ${booking.collectionDate}`,
-    `Return Date: ${booking.returnDate}`,
+    `Items (${list.length}):`,
+    ...itemLines,
     `-------------------------`,
-    `Rental Price: ${formatCurrency(booking.basePrice)}`,
-    booking.discountAmount > 0 ? `Discount: -${formatCurrency(booking.discountAmount)}` : null,
-    `*Total Payable: ${formatCurrency(booking.finalPrice)}*`,
+    `Function Date: ${first.functionDate}`,
+    `Collection Date: ${first.collectionDate}`,
+    `Return Date: ${first.returnDate}`,
+    `-------------------------`,
+    `Subtotal: ${formatCurrency(totalBase)}`,
+    totalDiscount > 0 ? `Discount: -${formatCurrency(totalDiscount)}` : null,
+    `*Total Payable: ${formatCurrency(totalFinal)}*`,
     store.description ? `\nNote: ${store.description}` : null,
     `\nThank you for choosing ${store.name}!`
   ]
     .filter(Boolean)
     .join('\n');
 
-  const whatsappHref = buildWhatsAppUrl(booking.customerPhone, whatsappLines);
+  const whatsappHref = buildWhatsAppUrl(first.customerPhone, whatsappLines);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" style={{ maxWidth: 640 }} onClick={(e) => e.stopPropagation()}>
+      <div className="modal" style={{ maxWidth: 660 }} onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2>Rental Invoice — {invoiceNo}</h2>
           <button className="btn btn-outline btn-sm" onClick={onClose}>
@@ -76,46 +88,49 @@ export default function InvoiceModal({ store, booking, onClose }) {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 18, fontSize: '0.88rem' }}>
               <div>
                 <div style={{ fontSize: '0.74rem', textTransform: 'uppercase', color: 'var(--ink-muted)' }}>Billed To</div>
-                <div style={{ fontWeight: 700 }}>{booking.customerName}</div>
-                <div>{booking.customerPhone || '—'}</div>
+                <div style={{ fontWeight: 700 }}>{first.customerName}</div>
+                <div>{first.customerPhone || '—'}</div>
               </div>
               <div>
                 <div style={{ fontSize: '0.74rem', textTransform: 'uppercase', color: 'var(--ink-muted)' }}>Rental Schedule</div>
-                <div>Function: <strong>{booking.functionDate}</strong></div>
-                <div>Collection: <strong>{booking.collectionDate}</strong></div>
-                <div>Return: <strong>{booking.returnDate}</strong></div>
+                <div>Function: <strong>{first.functionDate}</strong></div>
+                <div>Collection: <strong>{first.collectionDate}</strong></div>
+                <div>Return: <strong>{first.returnDate}</strong></div>
               </div>
             </div>
 
-            {/* Line Item */}
+            {/* Line Items */}
             <table style={{ marginBottom: 16 }}>
               <thead>
                 <tr>
+                  <th>#</th>
                   <th>Item</th>
                   <th>Category / Color</th>
                   <th style={{ textAlign: 'right' }}>Amount</th>
                 </tr>
               </thead>
               <tbody>
-                <tr>
-                  <td><strong>{booking.productName}</strong></td>
-                  <td>{booking.productType} · {booking.productColor}</td>
-                  <td style={{ textAlign: 'right' }}>{formatCurrency(booking.basePrice)}</td>
-                </tr>
+                {list.map((b, idx) => (
+                  <tr key={b.id || idx}>
+                    <td>{idx + 1}</td>
+                    <td><strong>{b.productName}</strong></td>
+                    <td>{b.productType} · {b.productColor}</td>
+                    <td style={{ textAlign: 'right' }}>{formatCurrency(b.basePrice)}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
 
             {/* Totals */}
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6, fontSize: '0.9rem' }}>
-              <div>Base Price: <strong>{formatCurrency(booking.basePrice)}</strong></div>
-              {booking.discountAmount > 0 && (
+              <div>Subtotal: <strong>{formatCurrency(totalBase)}</strong></div>
+              {totalDiscount > 0 && (
                 <div style={{ color: 'var(--emerald)' }}>
-                  Discount ({booking.discountType === 'percentage' ? `${booking.discountValue}%` : 'Fixed'}):{' '}
-                  <strong>-{formatCurrency(booking.discountAmount)}</strong>
+                  Discount: <strong>-{formatCurrency(totalDiscount)}</strong>
                 </div>
               )}
               <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--gold-dark)', borderTop: '1px solid var(--border)', paddingTop: 6 }}>
-                Total Payable: {formatCurrency(booking.finalPrice)}
+                Total Payable: {formatCurrency(totalFinal)}
               </div>
             </div>
 

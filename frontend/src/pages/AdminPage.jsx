@@ -195,21 +195,21 @@ export default function AdminPage() {
     setAddingType(false);
   }
 
-  // Booking creation state
+  // Booking creation state (supports multiple products per customer order)
+  const [bookingItems, setBookingItems] = useState([]); // [{ productId, price }]
+  const [bookingProductSearch, setBookingProductSearch] = useState('');
+  const [bookingAvailMap, setBookingAvailMap] = useState({}); // { [productId]: availabilityResult }
   const [bookingForm, setBookingForm] = useState({
-    productId: '',
     customerName: '',
     customerPhone: '',
     functionDate: addDays(todayStr(), 3),
     collectionDate: addDays(todayStr(), 2),
     returnDate: addDays(todayStr(), 4),
     editDates: false,
-    price: '',
     discountType: 'none',
     discountValue: '',
     notes: ''
   });
-  const [availabilityStatus, setAvailabilityStatus] = useState(null);
   const [submittingBooking, setSubmittingBooking] = useState(false);
 
   // Booking history filter
@@ -374,34 +374,58 @@ export default function AdminPage() {
     return { overdue, dueToday, totalCount: overdue.length + dueToday.length };
   }, [bookings, today]);
 
-  // Selected product in booking form
-  const selectedProduct = useMemo(
-    () => products.find((p) => String(p.id) === String(bookingForm.productId)) || null,
-    [products, bookingForm.productId]
-  );
-
-  // Live availability check for booking form
+  // Live availability check for all products in the booking date window
   useEffect(() => {
-    if (!bookingForm.productId || !bookingForm.collectionDate || !bookingForm.returnDate) {
-      setAvailabilityStatus(null);
+    if (activeTab !== 'book' || !store?.id || !bookingForm.collectionDate || !bookingForm.returnDate) {
       return;
     }
     let cancelled = false;
     checkAvailability({
-      productId: bookingForm.productId,
+      storeId: store.id,
       startDate: bookingForm.collectionDate,
       endDate: bookingForm.returnDate
     })
       .then((res) => {
-        if (!cancelled) setAvailabilityStatus(res);
+        if (cancelled) return;
+        const map = {};
+        (res.items || []).forEach((it) => {
+          map[it.id] = it;
+        });
+        setBookingAvailMap(map);
       })
-      .catch(() => {
-        if (!cancelled) setAvailabilityStatus(null);
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [bookingForm.productId, bookingForm.collectionDate, bookingForm.returnDate]);
+  }, [activeTab, store?.id, bookingForm.collectionDate, bookingForm.returnDate]);
+
+  const searchableBookingProducts = useMemo(() => {
+    const q = bookingProductSearch.trim().toLowerCase();
+    return products.filter((p) => {
+      if (!q) return true;
+      return (
+        (p.itemCode && p.itemCode.toLowerCase().includes(q)) ||
+        p.name.toLowerCase().includes(q) ||
+        p.type.toLowerCase().includes(q) ||
+        p.color.toLowerCase().includes(q) ||
+        p.storageLocation.toLowerCase().includes(q)
+      );
+    });
+  }, [products, bookingProductSearch]);
+
+  function toggleBookingItem(product) {
+    setBookingItems((prev) => {
+      const exists = prev.some((it) => it.productId === product.id);
+      if (exists) return prev.filter((it) => it.productId !== product.id);
+      return [...prev, { productId: product.id, price: String(product.price) }];
+    });
+  }
+
+  function updateBookingItemPrice(productId, newPrice) {
+    setBookingItems((prev) =>
+      prev.map((it) => (it.productId === productId ? { ...it, price: newPrice } : it))
+    );
+  }
 
   // Availability checker tab loader
   useEffect(() => {
@@ -515,29 +539,19 @@ export default function AdminPage() {
 
   function startBookingForProduct(product) {
     const fnDate = addDays(todayStr(), 3);
+    setBookingItems([{ productId: product.id, price: String(product.price) }]);
     setBookingForm({
-      productId: String(product.id),
       customerName: '',
       customerPhone: '',
       functionDate: fnDate,
       collectionDate: addDays(fnDate, -1),
       returnDate: addDays(fnDate, 1),
       editDates: false,
-      price: String(product.price),
       discountType: 'none',
       discountValue: '',
       notes: ''
     });
     setActiveTab('book');
-  }
-
-  function handleBookingProductChange(newId) {
-    const prod = products.find((p) => String(p.id) === String(newId));
-    setBookingForm((prev) => ({
-      ...prev,
-      productId: newId,
-      price: prod ? String(prod.price) : ''
-    }));
   }
 
   function handleFunctionDateChange(fnDate) {
@@ -550,7 +564,7 @@ export default function AdminPage() {
   }
 
   const pricingPreview = useMemo(() => {
-    const base = Math.max(0, Number(bookingForm.price) || 0);
+    const base = bookingItems.reduce((sum, it) => sum + Math.max(0, Number(it.price) || 0), 0);
     const dVal = Math.max(0, Number(bookingForm.discountValue) || 0);
     let discountAmount = 0;
     if (bookingForm.discountType === 'percentage') {
@@ -559,33 +573,59 @@ export default function AdminPage() {
       discountAmount = Math.min(base, dVal);
     }
     const finalPrice = Math.max(0, Number((base - discountAmount).toFixed(2)));
-    const priceChanged = selectedProduct && bookingForm.price !== '' && Number(bookingForm.price) !== selectedProduct.price;
-    return { base, discountAmount, finalPrice, priceChanged };
-  }, [bookingForm.price, bookingForm.discountType, bookingForm.discountValue, selectedProduct]);
+    const hasUnavailable = bookingItems.some((it) => {
+      const av = bookingAvailMap[it.productId];
+      return av && !av.availableForDates;
+    });
+    return { base, discountAmount, finalPrice, hasUnavailable };
+  }, [bookingItems, bookingForm.discountType, bookingForm.discountValue, bookingAvailMap]);
 
   async function handleCreateBooking(e) {
     e.preventDefault();
+    if (bookingItems.length === 0) {
+      showBanner('error', 'Please select at least one product to book.');
+      return;
+    }
     setSubmittingBooking(true);
     try {
-      const res = await createBooking({
-        storeId: store.id,
-        productId: Number(bookingForm.productId),
-        customerName: bookingForm.customerName,
-        customerPhone: bookingForm.customerPhone,
-        functionDate: bookingForm.functionDate,
-        collectionDate: bookingForm.collectionDate,
-        returnDate: bookingForm.returnDate,
-        price: Number(bookingForm.price),
-        discountType: bookingForm.discountType,
-        discountValue: Number(bookingForm.discountValue) || 0,
-        notes: bookingForm.notes
-      });
+      const totalBase = pricingPreview.base || 1;
+      const fixedDiscountTotal = bookingForm.discountType === 'amount' ? pricingPreview.discountAmount : 0;
+      const createdBookings = [];
+      let anyPriceSynced = false;
 
-      const msg = res.inventoryPriceUpdated
-        ? `Booking #${res.booking.id} confirmed! Inventory price updated to ${formatCurrency(res.booking.basePrice)}.`
-        : `Booking #${res.booking.id} confirmed for ${res.booking.customerName}!`;
+      for (let i = 0; i < bookingItems.length; i++) {
+        const it = bookingItems[i];
+        const itemPrice = Math.max(0, Number(it.price) || 0);
+        let itemDiscountType = bookingForm.discountType;
+        let itemDiscountValue = Number(bookingForm.discountValue) || 0;
+
+        if (bookingForm.discountType === 'amount') {
+          itemDiscountValue = Number(((itemPrice / totalBase) * fixedDiscountTotal).toFixed(2));
+        }
+
+        const res = await createBooking({
+          storeId: store.id,
+          productId: Number(it.productId),
+          customerName: bookingForm.customerName,
+          customerPhone: bookingForm.customerPhone,
+          functionDate: bookingForm.functionDate,
+          collectionDate: bookingForm.collectionDate,
+          returnDate: bookingForm.returnDate,
+          price: itemPrice,
+          discountType: itemDiscountType,
+          discountValue: itemDiscountValue,
+          notes: bookingForm.notes
+        });
+        createdBookings.push(res.booking);
+        if (res.inventoryPriceUpdated) anyPriceSynced = true;
+      }
+
+      const msg = anyPriceSynced
+        ? `Confirmed ${createdBookings.length} item(s) for ${bookingForm.customerName}! Updated inventory prices automatically.`
+        : `Confirmed ${createdBookings.length} item(s) for ${bookingForm.customerName}!`;
       showBanner('success', msg);
-      setInvoiceBooking(res.booking);
+      setInvoiceBooking(createdBookings);
+      setBookingItems([]);
       setBookingForm((prev) => ({
         ...prev,
         customerName: '',
@@ -1002,27 +1042,13 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* TAB 2: BOOK FOR CUSTOMER */}
+      {/* TAB 2: BOOK FOR CUSTOMER (MULTI-PRODUCT WITH IMAGE & SEARCH) */}
       {activeTab === 'book' && (
         <div className="card">
           <h2 style={{ marginTop: 0, marginBottom: 16 }}>Create Customer Booking</h2>
           <form onSubmit={handleCreateBooking} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            {/* Customer Info */}
             <div className="form-grid">
-              <div className="field" style={{ gridColumn: 'span 2' }}>
-                <label>Select Product *</label>
-                <select
-                  required
-                  value={bookingForm.productId}
-                  onChange={(e) => handleBookingProductChange(e.target.value)}
-                >
-                  <option value="">-- Choose a Dress or Jewelry Item --</option>
-                  {products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      #{p.itemCode} · {p.name} ({p.type} · {p.color}) — {formatCurrency(p.price)} [{p.storageLocation || 'No loc'}]
-                    </option>
-                  ))}
-                </select>
-              </div>
               <div className="field">
                 <label>Customer Name *</label>
                 <input
@@ -1042,11 +1068,12 @@ export default function AdminPage() {
               </div>
             </div>
 
-            <div style={{ background: 'var(--surface-soft)', padding: 16, borderRadius: 12, border: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-                <strong style={{ fontSize: '0.92rem' }}>Function &amp; Rental Dates (Auto: Collection -1 day, Return +1 day)</strong>
+            {/* Function & Rental Dates */}
+            <div style={{ background: 'var(--surface-soft)', padding: 14, borderRadius: 12, border: '1px solid var(--border)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+                <strong style={{ fontSize: '0.9rem' }}>Function &amp; Rental Dates (Auto: Collection -1 day, Return +1 day)</strong>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <label className="toggle-row" style={{ padding: '6px 12px', background: '#fff' }}>
+                  <label className="toggle-row" style={{ padding: '5px 10px', background: '#fff' }}>
                     <input
                       type="checkbox"
                       checked={bookingForm.editDates}
@@ -1111,46 +1138,144 @@ export default function AdminPage() {
                   />
                 </div>
               </div>
+            </div>
 
-              {availabilityStatus && (
-                <div
-                  className={`alert ${availabilityStatus.available ? 'alert-success' : 'alert-error'}`}
-                  style={{ marginTop: 14, marginBottom: 0 }}
-                >
-                  {availabilityStatus.available ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
-                  {availabilityStatus.available ? (
-                    <span>Available for <strong>{bookingForm.collectionDate}</strong> to <strong>{bookingForm.returnDate}</strong>.</span>
-                  ) : availabilityStatus.conflictingBooking ? (
-                    <span>
-                      Already booked from <strong>{availabilityStatus.conflictingBooking.collectionDate}</strong> to{' '}
-                      <strong>{availabilityStatus.conflictingBooking.returnDate}</strong> by{' '}
-                      <strong>{availabilityStatus.conflictingBooking.customerName}</strong>.
-                    </span>
-                  ) : (
-                    <span>This product is currently marked Unavailable in inventory.</span>
-                  )}
+            {/* Searchable Multi-Product Picker with Images */}
+            <div style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 14 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+                <strong style={{ fontSize: '0.92rem' }}>
+                  Select Products ({bookingItems.length} selected)
+                </strong>
+                <input
+                  style={{ flex: '1 1 220px', maxWidth: 340, padding: '7px 12px', borderRadius: 9, border: '1px solid var(--border)', fontSize: '0.85rem' }}
+                  placeholder="Search by #code, name, type, color, storage..."
+                  value={bookingProductSearch}
+                  onChange={(e) => setBookingProductSearch(e.target.value)}
+                />
+              </div>
+
+              <div style={{ maxHeight: 240, overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 8 }}>
+                {searchableBookingProducts.map((p) => {
+                  const isSelected = bookingItems.some((it) => it.productId === p.id);
+                  const av = bookingAvailMap[p.id];
+                  const isFree = !av || av.availableForDates;
+                  return (
+                    <div
+                      key={p.id}
+                      onClick={() => isFree && toggleBookingItem(p)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        padding: 8,
+                        borderRadius: 10,
+                        border: isSelected ? '2px solid var(--gold)' : '1px solid var(--border)',
+                        background: isSelected ? 'var(--gold-soft)' : !isFree ? '#fef3f2' : '#fff',
+                        cursor: isFree ? 'pointer' : 'not-allowed',
+                        opacity: isFree ? 1 : 0.65
+                      }}
+                    >
+                      <div style={{ width: 46, height: 46, borderRadius: 8, overflow: 'hidden', flexShrink: 0, background: 'var(--surface-soft)', display: 'grid', placeItems: 'center' }}>
+                        {p.imageUrl ? (
+                          <img src={resolveImageUrl(p.imageUrl)} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : (
+                          <Sparkles size={18} color="#b48332" />
+                        )}
+                      </div>
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          <span style={{ color: 'var(--gold-dark)' }}>#{p.itemCode}</span> · {p.name}
+                        </div>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {p.type} · {p.color} · {p.storageLocation || 'No loc'}
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 }}>
+                          <strong style={{ fontSize: '0.8rem', color: 'var(--gold-dark)' }}>{formatCurrency(p.price)}</strong>
+                          {!isFree ? (
+                            <span style={{ fontSize: '0.68rem', color: 'var(--danger)', fontWeight: 600 }}>Booked</span>
+                          ) : isSelected ? (
+                            <span style={{ fontSize: '0.68rem', color: 'var(--emerald)', fontWeight: 700 }}>Selected ✓</span>
+                          ) : null}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Selected Items with Editable Prices */}
+              {bookingItems.length > 0 && (
+                <div style={{ marginTop: 14, borderTop: '1px solid var(--border)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--ink-muted)' }}>
+                    Selected Items (edit price if needed — inventory syncs automatically):
+                  </div>
+                  {bookingItems.map((it) => {
+                    const p = products.find((prod) => prod.id === it.productId);
+                    if (!p) return null;
+                    const av = bookingAvailMap[p.id];
+                    const conflict = av && !av.availableForDates;
+                    const changed = it.price !== '' && Number(it.price) !== p.price;
+                    return (
+                      <div
+                        key={p.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          padding: '8px 10px',
+                          borderRadius: 10,
+                          background: conflict ? 'var(--danger-soft)' : 'var(--surface-soft)',
+                          flexWrap: 'wrap'
+                        }}
+                      >
+                        <img
+                          src={resolveImageUrl(p.imageUrl)}
+                          alt={p.name}
+                          style={{ width: 38, height: 38, borderRadius: 7, objectFit: 'cover', flexShrink: 0 }}
+                        />
+                        <div style={{ flex: '1 1 160px', minWidth: 0 }}>
+                          <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>
+                            #{p.itemCode} · {p.name}
+                          </div>
+                          {conflict && (
+                            <div style={{ fontSize: '0.74rem', color: 'var(--danger)', fontWeight: 600 }}>
+                              Conflict: already booked for selected dates
+                            </div>
+                          )}
+                          {changed && (
+                            <div style={{ fontSize: '0.72rem', color: 'var(--gold-dark)' }}>
+                              Inventory price will update from {formatCurrency(p.price)}
+                            </div>
+                          )}
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>₹</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            required
+                            style={{ width: 92, padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border)' }}
+                            value={it.price}
+                            onChange={(e) => updateBookingItemPrice(p.id, e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            onClick={() => toggleBookingItem(p)}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
 
+            {/* Discount & Notes */}
             <div className="form-grid">
-              <div className="field">
-                <label>Rental Price (₹) *</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="1"
-                  required
-                  value={bookingForm.price}
-                  onChange={(e) => setBookingForm((prev) => ({ ...prev, price: e.target.value }))}
-                />
-                {pricingPreview.priceChanged && (
-                  <span style={{ fontSize: '0.76rem', color: 'var(--gold-dark)', fontWeight: 600 }}>
-                    Price changed from {formatCurrency(selectedProduct.price)} — inventory will also update automatically.
-                  </span>
-                )}
-              </div>
-
               <div className="field">
                 <label>Discount Type</label>
                 <select
@@ -1203,7 +1328,7 @@ export default function AdminPage() {
             >
               <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
                 <div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>Base Price</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>Subtotal ({bookingItems.length} item{bookingItems.length === 1 ? '' : 's'})</div>
                   <strong>{formatCurrency(pricingPreview.base)}</strong>
                 </div>
                 <div>
@@ -1219,9 +1344,9 @@ export default function AdminPage() {
               <button
                 type="submit"
                 className="btn btn-primary"
-                disabled={submittingBooking || (availabilityStatus && !availabilityStatus.available)}
+                disabled={submittingBooking || bookingItems.length === 0 || pricingPreview.hasUnavailable}
               >
-                <CalendarCheck size={17} /> {submittingBooking ? 'Confirming...' : 'Confirm Booking & Generate Invoice'}
+                <CalendarCheck size={17} /> {submittingBooking ? 'Confirming...' : `Confirm Booking (${bookingItems.length}) & Generate Invoice`}
               </button>
             </div>
           </form>
@@ -1845,7 +1970,12 @@ export default function AdminPage() {
 
       {/* INVOICE MODAL */}
       {invoiceBooking && (
-        <InvoiceModal store={store} booking={invoiceBooking} onClose={() => setInvoiceBooking(null)} />
+        <InvoiceModal
+          store={store}
+          booking={Array.isArray(invoiceBooking) ? null : invoiceBooking}
+          bookings={Array.isArray(invoiceBooking) ? invoiceBooking : null}
+          onClose={() => setInvoiceBooking(null)}
+        />
       )}
 
       {/* 1:1 SQUARE IMAGE CROPPER MODAL */}
