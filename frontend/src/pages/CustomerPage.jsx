@@ -131,54 +131,47 @@ export default function CustomerPage() {
       )}
 
       <div className="container">
-        {/* Required Date & Filters — Single Line */}
-        <div
-          className="date-hero-card"
-          style={{
-            flexWrap: 'nowrap',
-            alignItems: 'center',
-            gap: 10,
-            padding: '12px 16px',
-            overflowX: 'auto'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-            <Calendar size={15} color="var(--gold)" />
-            <input
-              type="date"
-              aria-label="Required Function Date"
-              title="Required Function Date"
-              style={{
-                padding: '7px 10px',
-                borderRadius: 9,
-                border: '1px solid var(--border)',
-                fontSize: '0.84rem',
-                fontFamily: 'inherit'
-              }}
-              value={requiredDate}
-              onChange={(e) => setRequiredDate(e.target.value)}
-            />
+        {/* Required Date & Filters — Single Line on Desktop, Clean Stacked on Mobile */}
+        <div className="date-hero-card">
+          <div className="cf-date-group">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Calendar size={15} color="var(--gold)" />
+              <input
+                type="date"
+                aria-label="Required Function Date"
+                title="Required Function Date"
+                style={{
+                  padding: '7px 10px',
+                  borderRadius: 9,
+                  border: '1px solid var(--border)',
+                  fontSize: '0.84rem',
+                  fontFamily: 'inherit',
+                  background: 'var(--surface-soft)'
+                }}
+                value={requiredDate}
+                onChange={(e) => setRequiredDate(e.target.value)}
+              />
+            </div>
+
+            {windowInfo && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  fontSize: '0.76rem',
+                  color: 'var(--ink-muted)',
+                  whiteSpace: 'nowrap'
+                }}
+              >
+                <CheckCircle2 size={14} color="var(--emerald)" />
+                <strong style={{ color: 'var(--emerald)' }}>{filteredProducts.length}</strong>
+                <span>({windowInfo.startDate} → {windowInfo.endDate})</span>
+              </div>
+            )}
           </div>
 
-          {windowInfo && (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                fontSize: '0.78rem',
-                color: 'var(--ink-muted)',
-                whiteSpace: 'nowrap',
-                flexShrink: 0
-              }}
-            >
-              <CheckCircle2 size={14} color="var(--emerald)" />
-              <strong style={{ color: 'var(--emerald)' }}>{filteredProducts.length}</strong>
-              <span>({windowInfo.startDate} → {windowInfo.endDate})</span>
-            </div>
-          )}
-
-          <div style={{ position: 'relative', flex: '1 1 150px', minWidth: 130 }}>
+          <div className="cf-search">
             <Search size={14} style={{ position: 'absolute', left: 10, top: 10, color: 'var(--ink-muted)' }} />
             <input
               style={{
@@ -188,74 +181,74 @@ export default function CustomerPage() {
                 border: '1px solid var(--border)',
                 fontSize: '0.84rem'
               }}
-              placeholder="Search..."
+              placeholder="Search products, color, type..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
 
-          <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-            {['All', 'Dress', 'Jewelry'].map((cat) => (
+          <div className="cf-filters">
+            <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+              {['All', 'Dress', 'Jewelry'].map((cat) => (
+                <button
+                  key={cat}
+                  className={`btn btn-sm ${category === cat ? 'btn-primary' : 'btn-outline'}`}
+                  style={{ padding: '6px 10px' }}
+                  onClick={() => {
+                    setCategory(cat);
+                    setTypeFilter('All');
+                  }}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            <select
+              style={{
+                padding: '7px 10px',
+                borderRadius: 9,
+                border: '1px solid var(--border)',
+                fontSize: '0.82rem'
+              }}
+              value={colorFilter}
+              onChange={(e) => setColorFilter(e.target.value)}
+            >
+              {colorOptions.map((c) => (
+                <option key={c} value={c}>{c === 'All' ? 'All Colors' : c}</option>
+              ))}
+            </select>
+
+            <select
+              style={{
+                padding: '7px 10px',
+                borderRadius: 9,
+                border: '1px solid var(--border)',
+                fontSize: '0.82rem'
+              }}
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+            >
+              {typeOptions.map((t) => (
+                <option key={t} value={t}>{t === 'All' ? 'All Types' : t}</option>
+              ))}
+            </select>
+
+            {(category !== 'All' || colorFilter !== 'All' || typeFilter !== 'All' || search) && (
               <button
-                key={cat}
-                className={`btn btn-sm ${category === cat ? 'btn-primary' : 'btn-outline'}`}
-                style={{ padding: '6px 10px' }}
+                className="btn btn-outline btn-sm"
+                style={{ flexShrink: 0, padding: '6px 10px' }}
                 onClick={() => {
-                  setCategory(cat);
+                  setCategory('All');
+                  setColorFilter('All');
                   setTypeFilter('All');
+                  setSearch('');
                 }}
               >
-                {cat}
+                Clear
               </button>
-            ))}
+            )}
           </div>
-
-          <select
-            style={{
-              padding: '7px 10px',
-              borderRadius: 9,
-              border: '1px solid var(--border)',
-              fontSize: '0.82rem',
-              flexShrink: 0
-            }}
-            value={colorFilter}
-            onChange={(e) => setColorFilter(e.target.value)}
-          >
-            {colorOptions.map((c) => (
-              <option key={c} value={c}>{c === 'All' ? 'All Colors' : c}</option>
-            ))}
-          </select>
-
-          <select
-            style={{
-              padding: '7px 10px',
-              borderRadius: 9,
-              border: '1px solid var(--border)',
-              fontSize: '0.82rem',
-              flexShrink: 0
-            }}
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-          >
-            {typeOptions.map((t) => (
-              <option key={t} value={t}>{t === 'All' ? 'All Types' : t}</option>
-            ))}
-          </select>
-
-          {(category !== 'All' || colorFilter !== 'All' || typeFilter !== 'All' || search) && (
-            <button
-              className="btn btn-outline btn-sm"
-              style={{ flexShrink: 0, padding: '6px 10px' }}
-              onClick={() => {
-                setCategory('All');
-                setColorFilter('All');
-                setTypeFilter('All');
-                setSearch('');
-              }}
-            >
-              Clear
-            </button>
-          )}
         </div>
 
         {error && <div className="alert alert-error">{error}</div>}

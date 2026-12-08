@@ -642,18 +642,68 @@ th {
   width: 100%;
 }
 
-/* Date Bar in Customer Route */
+/* Date & Filter Bar in Customer Route */
 .date-hero-card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 16px;
-  padding: 20px 22px;
+  padding: 12px 16px;
   box-shadow: var(--shadow);
-  margin-bottom: 24px;
+  margin-bottom: 18px;
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 16px;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+  overflow-x: auto;
+}
+
+.cf-date-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.cf-search {
+  position: relative;
+  flex: 1 1 150px;
+  min-width: 130px;
+}
+
+.cf-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 768px) {
+  .date-hero-card {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    padding: 12px;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .cf-date-group {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .cf-search {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+  .cf-filters {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .cf-filters select {
+    flex: 1 1 110px;
+    min-width: 0;
+  }
 }
 
 @media (max-width: 860px) {
