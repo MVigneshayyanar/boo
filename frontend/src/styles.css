@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --bg: #faf7f2;
   --surface: #ffffff;
   --surface-soft: #f4efe6;
@@ -745,10 +745,10 @@ th {
 
 /* Luxury Login Page */
 .login-shell {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: 24px 16px;
+  padding: 20px 14px;
   background:
     radial-gradient(circle at 15% 15%, rgba(180, 131, 50, 0.14), transparent 45%),
     radial-gradient(circle at 85% 85%, rgba(143, 29, 53, 0.1), transparent 45%),
@@ -795,18 +795,32 @@ th {
 }
 
 @media (max-width: 760px) {
+  .login-shell {
+    padding: 14px 12px;
+  }
   .login-frame {
     grid-template-columns: 1fr;
-    max-width: 440px;
+    max-width: 400px;
+    border-radius: 18px;
   }
   .login-brand-panel {
-    padding: 24px 22px;
+    padding: 18px 20px;
+    text-align: center;
   }
-  .login-brand-features {
+  .login-brand-panel::before {
+    inset: 8px;
+    border-radius: 12px;
+  }
+  .login-brand-panel h1 {
+    font-size: 1.75rem !important;
+    margin: 6px 0 4px !important;
+  }
+  .login-brand-features,
+  .login-brand-footer {
     display: none !important;
   }
   .login-form-panel {
-    padding: 26px 22px;
+    padding: 20px 18px 22px;
   }
 }
 

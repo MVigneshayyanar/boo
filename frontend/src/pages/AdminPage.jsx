@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Package,
   CalendarPlus,
@@ -832,7 +832,7 @@ export default function AdminPage() {
               ))}
             </div>
 
-            <div style={{ position: 'relative', zIndex: 1, fontSize: '0.72rem', color: 'rgba(255,255,255,0.52)', marginTop: 24 }}>
+            <div className="login-brand-footer" style={{ position: 'relative', zIndex: 1, fontSize: '0.72rem', color: 'rgba(255,255,255,0.52)', marginTop: 24 }}>
               Vizha Rental Platform
             </div>
           </div>
