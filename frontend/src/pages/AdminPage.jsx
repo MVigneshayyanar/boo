@@ -711,6 +711,7 @@ export default function AdminPage() {
     }
   }
 
+  const allBillsCount = useMemo(() => groupBookingsIntoBills(bookings).length, [bookings]);
   const filteredBills = useMemo(() => groupBookingsIntoBills(filteredBookings), [filteredBookings]);
 
   async function handleBillStatusChange(bill, newStatus) {
@@ -959,7 +960,7 @@ export default function AdminPage() {
           )}
         </button>
         <button className={`tab-btn ${activeTab === 'history' ? 'active' : ''}`} onClick={() => setActiveTab('history')}>
-          <History size={16} /> Booking History ({bookings.length})
+          <History size={16} /> Booking History ({allBillsCount})
         </button>
         <button className={`tab-btn ${activeTab === 'availability' ? 'active' : ''}`} onClick={() => setActiveTab('availability')}>
           <CalendarCheck size={16} /> Availability Check
