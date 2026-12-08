@@ -878,8 +878,7 @@ export default function AdminPage() {
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-            <div className="brand-mark" style={{ width: 32, height: 32, fontSize: '1rem' }}>A</div>
-            <span className="brand-title" style={{ whiteSpace: 'nowrap' }}>Aurelia</span>
+            <span className="brand-title" style={{ whiteSpace: 'nowrap' }}>Vizha</span>
             <span style={{ color: 'var(--border)' }}>|</span>
             <span style={{ fontSize: '1rem', fontWeight: 700, whiteSpace: 'nowrap' }}>{store.name}</span>
             <span className="badge badge-gold" style={{ whiteSpace: 'nowrap' }}>

@@ -112,7 +112,6 @@ export default function CustomerPage() {
         <header className="topbar">
           <div className="topbar-inner">
             <div className="brand">
-              <div className="brand-mark">{store.name.charAt(0).toUpperCase()}</div>
               <div>
                 <div className="brand-title">{store.name}</div>
                 <div className="brand-sub" style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>

@@ -845,7 +845,7 @@ app.delete('/api/bookings/:id', requireSupabase, async (req, res) => {
 
 if (!process.env.VERCEL) {
   app.listen(PORT, () => {
-    console.log(`Atelier Rental Backend (Supabase Multi-Store) running on http://localhost:${PORT}`);
+    console.log(`Vizha Rental Backend (Supabase Multi-Store) running on http://localhost:${PORT}`);
   });
 }
 
