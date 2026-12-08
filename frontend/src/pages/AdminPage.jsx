@@ -366,12 +366,45 @@ export default function AdminPage() {
     });
   }, [products, invCategory, invColor, invType, invStatus, invSearch]);
 
-  // Today's Returns & Overdue Returns
+  // Group multi-product bookings from the same customer & rental dates into a single bill
+  function groupBookingsIntoBills(list) {
+    const map = new Map();
+    for (const b of list) {
+      const key = `${(b.customerName || '').trim().toLowerCase()}|${(b.customerPhone || '').trim()}|${b.functionDate}|${b.collectionDate}|${b.returnDate}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.items.push(b);
+        existing.totalBase += Number(b.basePrice || 0);
+        existing.totalDiscount += Number(b.discountAmount || 0);
+        existing.totalFinal += Number(b.finalPrice || 0);
+      } else {
+        map.set(key, {
+          key,
+          id: b.id,
+          customerName: b.customerName,
+          customerPhone: b.customerPhone,
+          functionDate: b.functionDate,
+          collectionDate: b.collectionDate,
+          returnDate: b.returnDate,
+          status: b.status,
+          items: [b],
+          totalBase: Number(b.basePrice || 0),
+          totalDiscount: Number(b.discountAmount || 0),
+          totalFinal: Number(b.finalPrice || 0)
+        });
+      }
+    }
+    return Array.from(map.values());
+  }
+
+  // Today's Returns & Overdue Returns (grouped by bill)
   const today = todayStr();
   const activeReturns = useMemo(() => {
     const active = bookings.filter((b) => b.status !== 'Returned' && b.status !== 'Cancelled');
-    const overdue = active.filter((b) => b.returnDate < today).sort((a, b) => a.returnDate.localeCompare(b.returnDate));
-    const dueToday = active.filter((b) => b.returnDate === today);
+    const overdue = groupBookingsIntoBills(
+      active.filter((b) => b.returnDate < today).sort((a, b) => a.returnDate.localeCompare(b.returnDate))
+    );
+    const dueToday = groupBookingsIntoBills(active.filter((b) => b.returnDate === today));
     return { overdue, dueToday, totalCount: overdue.length + dueToday.length };
   }, [bookings, today]);
 
@@ -678,12 +711,36 @@ export default function AdminPage() {
     }
   }
 
-  function buildReturnReminderUrl(b, isOverdue) {
-    const daysLate = isOverdue ? daysBetween(b.returnDate, today) : 0;
+  const filteredBills = useMemo(() => groupBookingsIntoBills(filteredBookings), [filteredBookings]);
+
+  async function handleBillStatusChange(bill, newStatus) {
+    try {
+      await Promise.all(bill.items.map((item) => updateBooking(item.id, { status: newStatus })));
+      showBanner('success', `Bill #${bill.id} (${bill.items.length} item${bill.items.length === 1 ? '' : 's'}) marked as ${newStatus}.`);
+      await loadAll();
+    } catch (err) {
+      showBanner('error', err.message);
+    }
+  }
+
+  async function handleDeleteBill(bill) {
+    if (!window.confirm(`Delete bill #${bill.id} (${bill.items.length} item${bill.items.length === 1 ? '' : 's'})?`)) return;
+    try {
+      await Promise.all(bill.items.map((item) => deleteBooking(item.id)));
+      showBanner('success', `Bill #${bill.id} deleted.`);
+      await loadAll();
+    } catch (err) {
+      showBanner('error', err.message);
+    }
+  }
+
+  function buildBillReminderUrl(bill, isOverdue) {
+    const daysLate = isOverdue ? daysBetween(bill.returnDate, today) : 0;
+    const itemNames = bill.items.map((it) => it.productName).join(', ');
     const msg = isOverdue
-      ? `Hello ${b.customerName}, this is a gentle reminder from *${store.name}* that your rented item *${b.productName}* was due for return on *${b.returnDate}* (${daysLate} day${daysLate === 1 ? '' : 's'} overdue). Please arrange the return at the earliest. Thank you!`
-      : `Hello ${b.customerName}, this is a friendly reminder from *${store.name}* that your rented item *${b.productName}* is scheduled for return *today (${b.returnDate})*. Thank you!`;
-    return buildWhatsAppUrl(b.customerPhone, msg);
+      ? `Hello ${bill.customerName}, this is a gentle reminder from *${store.name}* that your rented items (*${itemNames}*) were due for return on *${bill.returnDate}* (${daysLate} day${daysLate === 1 ? '' : 's'} overdue). Please arrange the return at the earliest. Thank you!`
+      : `Hello ${bill.customerName}, this is a friendly reminder from *${store.name}* that your rented items (*${itemNames}*) are scheduled for return *today (${bill.returnDate})*. Thank you!`;
+    return buildWhatsAppUrl(bill.customerPhone, msg);
   }
 
   // ========================
@@ -1367,21 +1424,34 @@ export default function AdminPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {activeReturns.overdue.map((b) => {
-                      const lateDays = daysBetween(b.returnDate, today);
+                    {activeReturns.overdue.map((bill) => {
+                      const lateDays = daysBetween(bill.returnDate, today);
                       return (
-                        <tr key={b.id}>
+                        <tr key={bill.key}>
                           <td>
-                            <strong>{b.customerName}</strong>
-                            <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>{b.customerPhone || 'No phone'}</div>
+                            <strong>{bill.customerName}</strong>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>{bill.customerPhone || 'No phone'}</div>
                           </td>
-                          <td><strong>{b.productName}</strong></td>
-                          <td><strong style={{ color: 'var(--danger)' }}>{b.returnDate}</strong></td>
+                          <td>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                              {bill.items.map((it) => (
+                                <div key={it.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                  <img
+                                    src={resolveImageUrl(it.productImageUrl)}
+                                    alt={it.productName}
+                                    style={{ width: 32, height: 32, borderRadius: 6, objectFit: 'cover', flexShrink: 0, background: 'var(--surface-soft)' }}
+                                  />
+                                  <strong>{it.productName}</strong>
+                                </div>
+                              ))}
+                            </div>
+                          </td>
+                          <td><strong style={{ color: 'var(--danger)' }}>{bill.returnDate}</strong></td>
                           <td><span className="badge badge-red">{lateDays} day{lateDays === 1 ? '' : 's'} late</span></td>
                           <td>
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                               <a
-                                href={buildReturnReminderUrl(b, true)}
+                                href={buildBillReminderUrl(bill, true)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="btn btn-sm"
@@ -1389,7 +1459,7 @@ export default function AdminPage() {
                               >
                                 <MessageCircle size={14} /> Send WhatsApp Reminder
                               </a>
-                              <button className="btn btn-outline btn-sm" onClick={() => handleStatusChange(b.id, 'Returned')}>
+                              <button className="btn btn-outline btn-sm" onClick={() => handleBillStatusChange(bill, 'Returned')}>
                                 Mark Returned
                               </button>
                             </div>
@@ -1423,19 +1493,32 @@ export default function AdminPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {activeReturns.dueToday.map((b) => (
-                      <tr key={b.id}>
+                    {activeReturns.dueToday.map((bill) => (
+                      <tr key={bill.key}>
                         <td>
-                          <strong>{b.customerName}</strong>
-                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>{b.customerPhone || 'No phone'}</div>
+                          <strong>{bill.customerName}</strong>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>{bill.customerPhone || 'No phone'}</div>
                         </td>
-                        <td><strong>{b.productName}</strong></td>
-                        <td>{b.functionDate}</td>
-                        <td><span className="badge badge-gold">{b.status}</span></td>
+                        <td>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {bill.items.map((it) => (
+                              <div key={it.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <img
+                                  src={resolveImageUrl(it.productImageUrl)}
+                                  alt={it.productName}
+                                  style={{ width: 32, height: 32, borderRadius: 6, objectFit: 'cover', flexShrink: 0, background: 'var(--surface-soft)' }}
+                                />
+                                <strong>{it.productName}</strong>
+                              </div>
+                            ))}
+                          </div>
+                        </td>
+                        <td>{bill.functionDate}</td>
+                        <td><span className="badge badge-gold">{bill.status}</span></td>
                         <td>
                           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                             <a
-                              href={buildReturnReminderUrl(b, false)}
+                              href={buildBillReminderUrl(bill, false)}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="btn btn-sm"
@@ -1443,7 +1526,7 @@ export default function AdminPage() {
                             >
                               <MessageCircle size={14} /> Send WhatsApp Reminder
                             </a>
-                            <button className="btn btn-outline btn-sm" onClick={() => handleStatusChange(b.id, 'Returned')}>
+                            <button className="btn btn-outline btn-sm" onClick={() => handleBillStatusChange(bill, 'Returned')}>
                               Mark Returned
                             </button>
                           </div>
@@ -1502,33 +1585,46 @@ export default function AdminPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredBookings.map((b) => (
-                    <tr key={b.id}>
-                      <td>#{b.id}</td>
+                  {filteredBills.map((bill) => (
+                    <tr key={bill.key}>
+                      <td>#{bill.id}</td>
                       <td>
-                        <strong>{b.productName}</strong>
-                        <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
-                          {b.productType} · {b.productStorageLocation || 'Unassigned'}
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {bill.items.map((it) => (
+                            <div key={it.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <img
+                                src={resolveImageUrl(it.productImageUrl)}
+                                alt={it.productName}
+                                style={{ width: 32, height: 32, borderRadius: 6, objectFit: 'cover', flexShrink: 0, background: 'var(--surface-soft)' }}
+                              />
+                              <div>
+                                <strong>{it.productName}</strong>
+                                <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                                  {it.productType} · {it.productStorageLocation || 'Unassigned'}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       </td>
                       <td>
-                        <strong>{b.customerName}</strong>
-                        <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>{b.customerPhone || '—'}</div>
+                        <strong>{bill.customerName}</strong>
+                        <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>{bill.customerPhone || '—'}</div>
                       </td>
-                      <td><strong>{b.functionDate}</strong></td>
-                      <td>{b.collectionDate} → {b.returnDate}</td>
+                      <td><strong>{bill.functionDate}</strong></td>
+                      <td>{bill.collectionDate} → {bill.returnDate}</td>
                       <td>
-                        <div><strong>{formatCurrency(b.finalPrice)}</strong></div>
-                        {b.discountAmount > 0 && (
+                        <div><strong>{formatCurrency(bill.totalFinal)}</strong></div>
+                        {bill.totalDiscount > 0 && (
                           <div style={{ fontSize: '0.74rem', color: 'var(--emerald)' }}>
-                            Base {formatCurrency(b.basePrice)} (-{formatCurrency(b.discountAmount)})
+                            Base {formatCurrency(bill.totalBase)} (-{formatCurrency(bill.totalDiscount)})
                           </div>
                         )}
                       </td>
                       <td>
                         <select
-                          value={b.status}
-                          onChange={(e) => handleStatusChange(b.id, e.target.value)}
+                          value={bill.status}
+                          onChange={(e) => handleBillStatusChange(bill, e.target.value)}
                           style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border)', fontWeight: 600 }}
                         >
                           <option value="Confirmed">Confirmed</option>
@@ -1539,10 +1635,10 @@ export default function AdminPage() {
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: 6 }}>
-                          <button className="btn btn-outline btn-sm" onClick={() => setInvoiceBooking(b)}>
+                          <button className="btn btn-outline btn-sm" onClick={() => setInvoiceBooking(bill.items)}>
                             <FileText size={14} /> Invoice
                           </button>
-                          <button className="btn btn-danger btn-sm" onClick={() => handleDeleteBooking(b.id)}>
+                          <button className="btn btn-danger btn-sm" onClick={() => handleDeleteBill(bill)}>
                             <Trash2 size={14} />
                           </button>
                         </div>
