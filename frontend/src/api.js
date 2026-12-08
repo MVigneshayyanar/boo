@@ -93,6 +93,17 @@ export async function updateStoreProfile(storeId, payload) {
   return handleJson(res);
 }
 
+// Master Admin
+export async function fetchMasterOverview() {
+  const res = await fetch(`${API_BASE}/api/master/overview`);
+  return handleJson(res);
+}
+
+export async function deleteStore(storeId) {
+  const res = await fetch(`${API_BASE}/api/master/stores/${storeId}`, { method: 'DELETE' });
+  return handleJson(res);
+}
+
 // Products
 export async function fetchProducts(params = {}) {
   const qs = new URLSearchParams();

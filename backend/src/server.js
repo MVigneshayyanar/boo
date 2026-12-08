@@ -373,6 +373,74 @@ app.get('/api/stores/by-hash/:storeHash', requireSupabase, async (req, res) => {
   }
 });
 
+// Master Admin: Full platform statistics & all registered stores
+app.get('/api/master/overview', requireSupabase, async (_req, res) => {
+  try {
+    const [{ data: stores, error: sErr }, { data: products, error: pErr }, { data: bookings, error: bErr }] =
+      await Promise.all([
+        supabase.from('stores').select('*').order('created_at', { ascending: false }),
+        supabase.from('products').select('id, store_id, is_available'),
+        supabase.from('bookings').select('id, store_id, final_price, status, created_at')
+      ]);
+
+    if (sErr) throw sErr;
+    if (pErr) throw pErr;
+    if (bErr) throw bErr;
+
+    const prodByStore = new Map();
+    for (const p of products || []) {
+      prodByStore.set(p.store_id, (prodByStore.get(p.store_id) || 0) + 1);
+    }
+
+    const bookByStore = new Map();
+    const revByStore = new Map();
+    let totalRevenue = 0;
+    let totalActiveBookings = 0;
+
+    for (const b of bookings || []) {
+      if (b.status === 'Cancelled') continue;
+      totalActiveBookings += 1;
+      const amt = Number(b.final_price || 0);
+      totalRevenue += amt;
+      bookByStore.set(b.store_id, (bookByStore.get(b.store_id) || 0) + 1);
+      revByStore.set(b.store_id, (revByStore.get(b.store_id) || 0) + amt);
+    }
+
+    const storeRows = (stores || []).map((s) => ({
+      ...mapStoreRow(s),
+      productCount: prodByStore.get(s.id) || 0,
+      bookingCount: bookByStore.get(s.id) || 0,
+      totalRevenue: revByStore.get(s.id) || 0
+    }));
+
+    res.json({
+      stats: {
+        totalStores: storeRows.length,
+        totalProducts: (products || []).length,
+        totalBookings: totalActiveBookings,
+        totalRevenue
+      },
+      stores: storeRows
+    });
+  } catch (err) {
+    console.error('GET /api/master/overview error:', err);
+    res.status(500).json({ error: err.message || 'Failed to load master overview' });
+  }
+});
+
+// Master Admin: Delete a store
+app.delete('/api/master/stores/:id', requireSupabase, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { error } = await supabase.from('stores').delete().eq('id', id);
+    if (error) throw error;
+    res.json({ deleted: true, id });
+  } catch (err) {
+    console.error('DELETE /api/master/stores/:id error:', err);
+    res.status(500).json({ error: err.message || 'Failed to delete store' });
+  }
+});
+
 // Update store profile (name, address, gstin, phone, description)
 app.put('/api/stores/:id', requireSupabase, async (req, res) => {
   try {

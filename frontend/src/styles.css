@@ -743,7 +743,50 @@ th {
   }
 }
 
+/* Inventory Filter Bar */
+.inv-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.inv-filter-bar input {
+  flex: 1 1 200px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  font-size: 0.86rem;
+}
+
+.inv-filter-bar select {
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  font-size: 0.86rem;
+  background: var(--surface);
+}
+
 @media (max-width: 600px) {
+  .inv-filter-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .inv-filter-bar input {
+    grid-column: 1 / -1;
+    width: 100%;
+    padding: 8px 10px;
+  }
+  .inv-filter-bar select {
+    width: 100%;
+    min-width: 0;
+    padding: 7px 8px;
+    font-size: 0.8rem;
+  }
+  .hide-mobile {
+    display: none !important;
+  }
   .form-grid {
     grid-template-columns: 1fr !important;
   }

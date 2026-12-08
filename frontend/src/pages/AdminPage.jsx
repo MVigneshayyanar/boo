@@ -50,6 +50,7 @@ import SquareImageCropper from '../components/SquareImageCropper.jsx';
 import ProductDetailModal from '../components/ProductDetailModal.jsx';
 
 const STORE_SESSION_KEY = 'atelier_store_session_v1';
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours sliding session
 const CUSTOM_COLORS_KEY = 'atelier_custom_colors_v1';
 const CUSTOM_TYPES_KEY = 'atelier_custom_types_v1';
 
@@ -89,24 +90,29 @@ const EMPTY_PRODUCT = {
 };
 
 export default function AdminPage() {
-  // Store auth session
+  // Store auth session with 24-hour sliding inactivity expiry
   const [store, setStore] = useState(() => {
     try {
       const raw = localStorage.getItem(STORE_SESSION_KEY);
-      return raw ? JSON.parse(raw) : null;
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      // Support both new { store, lastActiveAt } format and legacy raw store object
+      const storedStore = parsed?.store || (parsed?.id ? parsed : null);
+      const lastActiveAt = parsed?.lastActiveAt || 0;
+      if (!storedStore || (lastActiveAt && Date.now() - lastActiveAt > SESSION_TTL_MS)) {
+        localStorage.removeItem(STORE_SESSION_KEY);
+        return null;
+      }
+      // Refresh activity timestamp on valid load
+      localStorage.setItem(STORE_SESSION_KEY, JSON.stringify({ store: storedStore, lastActiveAt: Date.now() }));
+      return storedStore;
     } catch {
       return null;
     }
   });
-  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
   const [authForm, setAuthForm] = useState({
-    storeLoginId: '',
-    password: '',
-    name: '',
-    address: '',
-    gstin: '',
     phone: '',
-    description: ''
+    password: ''
   });
   const [authError, setAuthError] = useState('');
   const [authLoading, setAuthLoading] = useState(false);
@@ -242,11 +248,65 @@ export default function AdminPage() {
   function persistStore(nextStore) {
     setStore(nextStore);
     if (nextStore) {
-      localStorage.setItem(STORE_SESSION_KEY, JSON.stringify(nextStore));
+      localStorage.setItem(STORE_SESSION_KEY, JSON.stringify({ store: nextStore, lastActiveAt: Date.now() }));
     } else {
       localStorage.removeItem(STORE_SESSION_KEY);
     }
   }
+
+  // Sliding 24-hour session activity tracker & auto-logout
+  useEffect(() => {
+    if (!store?.id) return;
+    let lastTouch = Date.now();
+
+    const touchSession = () => {
+      const now = Date.now();
+      if (now - lastTouch < 30000) return; // throttle writes to every 30s
+      lastTouch = now;
+      try {
+        const raw = localStorage.getItem(STORE_SESSION_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed?.lastActiveAt && now - parsed.lastActiveAt > SESSION_TTL_MS) {
+          persistStore(null);
+          setAuthError('Session expired after 24 hours of inactivity. Please log in again.');
+          return;
+        }
+        localStorage.setItem(STORE_SESSION_KEY, JSON.stringify({ store, lastActiveAt: now }));
+      } catch {
+        // ignore
+      }
+    };
+
+    const checkExpiry = () => {
+      try {
+        const raw = localStorage.getItem(STORE_SESSION_KEY);
+        if (!raw) {
+          persistStore(null);
+          return;
+        }
+        const parsed = JSON.parse(raw);
+        if (parsed?.lastActiveAt && Date.now() - parsed.lastActiveAt > SESSION_TTL_MS) {
+          persistStore(null);
+          setAuthError('Session expired after 24 hours of inactivity. Please log in again.');
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    window.addEventListener('click', touchSession);
+    window.addEventListener('keydown', touchSession);
+    window.addEventListener('touchstart', touchSession);
+    const interval = setInterval(checkExpiry, 60000);
+
+    return () => {
+      window.removeEventListener('click', touchSession);
+      window.removeEventListener('keydown', touchSession);
+      window.removeEventListener('touchstart', touchSession);
+      clearInterval(interval);
+    };
+  }, [store?.id]);
 
   async function loadAll(currentStore = store) {
     if (!currentStore?.id) return;
@@ -278,23 +338,14 @@ export default function AdminPage() {
     }
   }, [store?.id]);
 
-  // Auth handlers
+  // Auth handlers (Login only — new stores are registered via /master)
   async function handleAuthSubmit(e) {
     e.preventDefault();
     setAuthError('');
     setAuthLoading(true);
     try {
-      const res =
-        authMode === 'register'
-          ? await registerStore(authForm)
-          : await loginStore({ phone: authForm.phone, password: authForm.password });
+      const res = await loginStore({ phone: authForm.phone, password: authForm.password });
       persistStore(res.store);
-      if (authMode === 'register') {
-        showBanner(
-          'success',
-          `Store registered! Store ID: ${res.store.storeLoginId.toUpperCase()}. Use your 10-digit phone (${res.store.phone}) & password to log in.`
-        );
-      }
     } catch (err) {
       setAuthError(err.message);
     } finally {
@@ -745,33 +796,17 @@ export default function AdminPage() {
   }
 
   // ========================
-  // LOGIN / REGISTER SCREEN
+  // STORE LOGIN SCREEN (Register moved to /master)
   // ========================
   if (!store) {
     return (
-      <div className="container" style={{ maxWidth: 540, marginTop: 24 }}>
+      <div className="container" style={{ maxWidth: 440, marginTop: 48 }}>
         <div className="card">
-          <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
-            <button
-              className={`btn ${authMode === 'login' ? 'btn-primary' : 'btn-outline'}`}
-              style={{ flex: 1 }}
-              onClick={() => {
-                setAuthMode('login');
-                setAuthError('');
-              }}
-            >
-              Store Login
-            </button>
-            <button
-              className={`btn ${authMode === 'register' ? 'btn-primary' : 'btn-outline'}`}
-              style={{ flex: 1 }}
-              onClick={() => {
-                setAuthMode('register');
-                setAuthError('');
-              }}
-            >
-              Register New Store
-            </button>
+          <div style={{ textAlign: 'center', marginBottom: 18 }}>
+            <h2 style={{ margin: '0 0 4px', fontSize: '1.5rem' }}>Vizha Store Login</h2>
+            <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--ink-muted)' }}>
+              Sign in with your registered 10-digit store phone &amp; password
+            </p>
           </div>
 
           {authError && (
@@ -781,18 +816,6 @@ export default function AdminPage() {
           )}
 
           <form onSubmit={handleAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {authMode === 'register' && (
-              <div className="field">
-                <label>Store Name *</label>
-                <input
-                  required
-                  placeholder="e.g. Royal Bridal Rentals"
-                  value={authForm.name}
-                  onChange={(e) => setAuthForm((f) => ({ ...f, name: e.target.value }))}
-                />
-              </div>
-            )}
-
             <div className="field">
               <label>10-Digit Store Phone *</label>
               <input
@@ -820,39 +843,8 @@ export default function AdminPage() {
               />
             </div>
 
-            {authMode === 'register' && (
-              <>
-                <div className="field">
-                  <label>Store Address (shown on Invoice)</label>
-                  <input
-                    placeholder="Shop No, Street, City"
-                    value={authForm.address}
-                    onChange={(e) => setAuthForm((f) => ({ ...f, address: e.target.value }))}
-                  />
-                </div>
-                <div className="field">
-                  <label>GSTIN (optional)</label>
-                  <input
-                    placeholder="22AAAAA0000A1Z5"
-                    value={authForm.gstin}
-                    onChange={(e) => setAuthForm((f) => ({ ...f, gstin: e.target.value }))}
-                  />
-                </div>
-                <div className="field">
-                  <label>Invoice Notes / Terms (optional)</label>
-                  <textarea
-                    rows={2}
-                    placeholder="e.g. Late return fee applies, security deposit terms..."
-                    value={authForm.description}
-                    onChange={(e) => setAuthForm((f) => ({ ...f, description: e.target.value }))}
-                  />
-                </div>
-              </>
-            )}
-
             <button type="submit" className="btn btn-gold" disabled={authLoading} style={{ marginTop: 6 }}>
-              <Store size={16} />{' '}
-              {authLoading ? 'Please wait...' : authMode === 'register' ? 'Create Store Account' : 'Sign In to Store'}
+              <Store size={16} /> {authLoading ? 'Signing in...' : 'Sign In to Store'}
             </button>
           </form>
         </div>
@@ -976,46 +968,29 @@ export default function AdminPage() {
       {/* TAB 1: INVENTORY */}
       {activeTab === 'inventory' && (
         <div>
-          <div className="card" style={{ marginBottom: 20, padding: 14 }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+          <div className="card" style={{ marginBottom: 16, padding: 12 }}>
+            <div className="inv-filter-bar">
               <input
-                style={{ flex: '1 1 200px', padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border)' }}
-                placeholder="Search name, type, color, storage..."
+                placeholder="Search #code, name, type, color, storage..."
                 value={invSearch}
                 onChange={(e) => setInvSearch(e.target.value)}
               />
-              <select
-                style={{ padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border)' }}
-                value={invCategory}
-                onChange={(e) => setInvCategory(e.target.value)}
-              >
+              <select value={invCategory} onChange={(e) => setInvCategory(e.target.value)}>
                 <option value="All">All Categories</option>
                 <option value="Dress">Dress</option>
                 <option value="Jewelry">Jewelry</option>
               </select>
-              <select
-                style={{ padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border)' }}
-                value={invColor}
-                onChange={(e) => setInvColor(e.target.value)}
-              >
+              <select value={invColor} onChange={(e) => setInvColor(e.target.value)}>
                 {invColorOptions.map((c) => (
                   <option key={c} value={c}>{c === 'All' ? 'All Colors' : c}</option>
                 ))}
               </select>
-              <select
-                style={{ padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border)' }}
-                value={invType}
-                onChange={(e) => setInvType(e.target.value)}
-              >
+              <select value={invType} onChange={(e) => setInvType(e.target.value)}>
                 {invTypeOptions.map((t) => (
                   <option key={t} value={t}>{t === 'All' ? 'All Types' : t}</option>
                 ))}
               </select>
-              <select
-                style={{ padding: '9px 12px', borderRadius: 10, border: '1px solid var(--border)' }}
-                value={invStatus}
-                onChange={(e) => setInvStatus(e.target.value)}
-              >
+              <select value={invStatus} onChange={(e) => setInvStatus(e.target.value)}>
                 <option value="All">All Status</option>
                 <option value="Available">Available</option>
                 <option value="Unavailable">Unavailable</option>
@@ -1072,7 +1047,7 @@ export default function AdminPage() {
                         <CalendarPlus size={13} /> Book
                       </button>
                       <button
-                        className="btn btn-outline btn-sm"
+                        className="btn btn-outline btn-sm hide-mobile"
                         title="View full details"
                         onClick={() => setViewingProduct(p)}
                       >
