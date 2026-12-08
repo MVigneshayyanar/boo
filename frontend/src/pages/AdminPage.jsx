@@ -800,53 +800,100 @@ export default function AdminPage() {
   // ========================
   if (!store) {
     return (
-      <div className="container" style={{ maxWidth: 440, marginTop: 48 }}>
-        <div className="card">
-          <div style={{ textAlign: 'center', marginBottom: 18 }}>
-            <h2 style={{ margin: '0 0 4px', fontSize: '1.5rem' }}>Vizha Store Login</h2>
-            <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--ink-muted)' }}>
-              Sign in with your registered 10-digit store phone &amp; password
-            </p>
+      <div className="login-shell">
+        <div className="login-frame">
+          {/* Left Luxury Editorial Panel */}
+          <div className="login-brand-panel">
+            <div style={{ position: 'relative', zIndex: 1 }}>
+              <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.18em', color: '#e5c176', fontWeight: 600 }}>
+                Bridal &amp; Boutique Suite
+              </div>
+              <h1 style={{ margin: '10px 0 4px', fontSize: '2.35rem', fontWeight: 700, letterSpacing: '0.01em' }}>
+                Vizha
+              </h1>
+              <div style={{ fontSize: '0.92rem', color: 'rgba(255,255,255,0.78)', lineHeight: 1.55 }}>
+                Jewelry &amp; Dress Rental Management for modern boutiques.
+              </div>
+            </div>
+
+            <div className="login-brand-features" style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', gap: 12, marginTop: 28 }}>
+              {[
+                { title: 'Sequential Item Codes', desc: 'Track every ornament & outfit from #001 onwards' },
+                { title: 'Auto Rental Schedules', desc: 'Instant -1/+1 collection & return date checks' },
+                { title: 'PDF Invoices & WhatsApp', desc: 'Share bills & return reminders in one tap' }
+              ].map((item) => (
+                <div key={item.title} style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                  <Sparkles size={15} color="#e5c176" style={{ marginTop: 3, flexShrink: 0 }} />
+                  <div>
+                    <div style={{ fontSize: '0.84rem', fontWeight: 600, color: '#fff' }}>{item.title}</div>
+                    <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.68)' }}>{item.desc}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ position: 'relative', zIndex: 1, fontSize: '0.72rem', color: 'rgba(255,255,255,0.52)', marginTop: 24 }}>
+              Vizha Rental Platform
+            </div>
           </div>
 
-          {authError && (
-            <div className="alert alert-error">
-              <AlertTriangle size={17} /> <span>{authError}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div className="field">
-              <label>10-Digit Store Phone *</label>
-              <input
-                type="tel"
-                required
-                inputMode="numeric"
-                maxLength={10}
-                pattern="[0-9]{10}"
-                placeholder="Enter 10-digit mobile number"
-                value={authForm.phone}
-                onChange={(e) =>
-                  setAuthForm((f) => ({ ...f, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))
-                }
-              />
+          {/* Right Login Form Panel */}
+          <div className="login-form-panel">
+            <div style={{ marginBottom: 22 }}>
+              <h2 style={{ margin: '0 0 6px', fontSize: '1.55rem' }}>Store Sign In</h2>
+              <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--ink-muted)' }}>
+                Enter your registered 10-digit store phone &amp; password.
+              </p>
             </div>
 
-            <div className="field">
-              <label>Password *</label>
-              <input
-                type="password"
-                required
-                placeholder="Enter password"
-                value={authForm.password}
-                onChange={(e) => setAuthForm((f) => ({ ...f, password: e.target.value }))}
-              />
-            </div>
+            {authError && (
+              <div className="alert alert-error">
+                <AlertTriangle size={17} /> <span>{authError}</span>
+              </div>
+            )}
 
-            <button type="submit" className="btn btn-gold" disabled={authLoading} style={{ marginTop: 6 }}>
-              <Store size={16} /> {authLoading ? 'Signing in...' : 'Sign In to Store'}
-            </button>
-          </form>
+            <form onSubmit={handleAuthSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
+              <div className="field">
+                <label>10-Digit Store Phone *</label>
+                <input
+                  type="tel"
+                  required
+                  inputMode="numeric"
+                  maxLength={10}
+                  pattern="[0-9]{10}"
+                  placeholder="Enter 10-digit mobile number"
+                  value={authForm.phone}
+                  onChange={(e) =>
+                    setAuthForm((f) => ({ ...f, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))
+                  }
+                />
+              </div>
+
+              <div className="field">
+                <label>Password *</label>
+                <input
+                  type="password"
+                  required
+                  placeholder="Enter password"
+                  value={authForm.password}
+                  onChange={(e) => setAuthForm((f) => ({ ...f, password: e.target.value }))}
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="btn btn-gold"
+                disabled={authLoading}
+                style={{
+                  marginTop: 6,
+                  padding: '12px 18px',
+                  background: 'linear-gradient(135deg, #c4923a, #8c621d)'
+                }}
+              >
+                <Store size={16} /> {authLoading ? 'Signing in...' : 'Sign In to Store'}
+              </button>
+            </form>
+          </div>
         </div>
       </div>
     );

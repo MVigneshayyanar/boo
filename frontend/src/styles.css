@@ -743,6 +743,73 @@ th {
   }
 }
 
+/* Luxury Login Page */
+.login-shell {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background:
+    radial-gradient(circle at 15% 15%, rgba(180, 131, 50, 0.14), transparent 45%),
+    radial-gradient(circle at 85% 85%, rgba(143, 29, 53, 0.1), transparent 45%),
+    var(--bg);
+}
+
+.login-frame {
+  width: 100%;
+  max-width: 860px;
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  background: var(--surface);
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  box-shadow: 0 24px 60px rgba(31, 26, 23, 0.12);
+}
+
+.login-brand-panel {
+  background: linear-gradient(150deg, #231814 0%, #3d231c 55%, #5b381d 100%);
+  color: #fff;
+  padding: 40px 34px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  overflow: hidden;
+}
+
+.login-brand-panel::before {
+  content: '';
+  position: absolute;
+  inset: 14px;
+  border: 1px solid rgba(216, 173, 86, 0.28);
+  border-radius: 14px;
+  pointer-events: none;
+}
+
+.login-form-panel {
+  padding: 40px 34px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+@media (max-width: 760px) {
+  .login-frame {
+    grid-template-columns: 1fr;
+    max-width: 440px;
+  }
+  .login-brand-panel {
+    padding: 24px 22px;
+  }
+  .login-brand-features {
+    display: none !important;
+  }
+  .login-form-panel {
+    padding: 26px 22px;
+  }
+}
+
 /* Inventory Filter Bar */
 .inv-filter-bar {
   display: flex;
