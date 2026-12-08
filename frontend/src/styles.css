@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   --bg: #faf7f2;
   --surface: #ffffff;
   --surface-soft: #f4efe6;
@@ -161,7 +161,7 @@ h1, h2, h3, .serif {
   line-height: 1.55;
 }
 
-/* Tabs — Single Line */
+/* Tabs - Single Line */
 .tabs {
   display: flex;
   flex-wrap: nowrap;
@@ -356,7 +356,7 @@ h1, h2, h3, .serif {
   color: var(--ink-muted);
 }
 
-/* Product Grid — Compact Single-Line Cards */
+/* Product Grid - Compact Single-Line Cards */
 .product-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+﻿import React, { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Calendar, Sparkles, Search, CheckCircle2, Tag, MapPin, Phone } from 'lucide-react';
 import { addDays, todayStr, formatCurrency, resolveImageUrl, fetchProducts, fetchStoreByHash } from '../api.js';
@@ -133,7 +133,7 @@ export default function CustomerPage() {
       )}
 
       <div className="container">
-        {/* Required Date & Filters — Single Line on Desktop, Clean Stacked on Mobile */}
+        {/* Required Date & Filters - Single Line on Desktop, Clean Stacked on Mobile */}
         <div className="date-hero-card">
           <div className="cf-date-group">
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

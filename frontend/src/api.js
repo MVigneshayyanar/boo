@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_BASE || '';
+﻿const API_BASE = import.meta.env.VITE_API_BASE || '';
 
 async function handleJson(res) {
   const data = await res.json().catch(() => ({}));
@@ -38,7 +38,7 @@ export function daysBetween(dateA, dateB) {
 }
 
 export function formatCurrency(amount) {
-  if (amount === null || amount === undefined || Number.isNaN(Number(amount))) return '—';
+  if (amount === null || amount === undefined || Number.isNaN(Number(amount))) return '-';
   return new Intl.NumberFormat('en-IN', {
     style: 'currency',
     currency: 'INR',

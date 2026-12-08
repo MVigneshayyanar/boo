@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+﻿import React, { useEffect, useMemo, useState } from 'react';
 import {
   Package,
   CalendarPlus,
@@ -338,7 +338,7 @@ export default function AdminPage() {
     }
   }, [store?.id]);
 
-  // Auth handlers (Login only — new stores are registered via /master)
+  // Auth handlers (Login only - new stores are registered via /master)
   async function handleAuthSubmit(e) {
     e.preventDefault();
     setAuthError('');
@@ -1451,7 +1451,7 @@ export default function AdminPage() {
           {/* Today's Returns */}
           <div className="card">
             <h2 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <BellRing size={20} color="var(--gold)" /> Today&apos;s Returns — {today} ({activeReturns.dueToday.length})
+              <BellRing size={20} color="var(--gold)" /> Today&apos;s Returns - {today} ({activeReturns.dueToday.length})
             </h2>
             {activeReturns.dueToday.length === 0 ? (
               <p style={{ color: 'var(--ink-muted)', marginBottom: 0 }}>No items scheduled for return today.</p>
@@ -1584,7 +1584,7 @@ export default function AdminPage() {
                       </td>
                       <td>
                         <strong>{bill.customerName}</strong>
-                        <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>{bill.customerPhone || '—'}</div>
+                        <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>{bill.customerPhone || '-'}</div>
                       </td>
                       <td><strong>{bill.functionDate}</strong></td>
                       <td>{bill.collectionDate} → {bill.returnDate}</td>
@@ -1686,7 +1686,7 @@ export default function AdminPage() {
                     <tr key={item.id}>
                       <td><span className="badge badge-gold" style={{ marginRight: 6 }}>#{item.itemCode}</span><strong>{item.name}</strong></td>
                       <td>{item.type} · {item.color}</td>
-                      <td>{item.storageLocation || '—'}</td>
+                      <td>{item.storageLocation || '-'}</td>
                       <td>{formatCurrency(item.price)}</td>
                       <td>
                         {item.availableForDates ? (

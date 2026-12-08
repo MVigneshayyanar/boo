@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+﻿import React, { useEffect, useRef, useState } from 'react';
 import {
   Camera,
   Upload,
@@ -212,7 +212,7 @@ export default function VirtualTryOnModal({ product, onClose }) {
         setRotation(Math.round(t.rotation));
         setAiStatus('Auto-aligned to detected face & neck landmarks');
       } else {
-        setAiStatus('No face detected in photo — drag manually to position');
+        setAiStatus('No face detected in photo - drag manually to position');
       }
     } catch {
       // ignore detection error

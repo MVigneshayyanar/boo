@@ -35,6 +35,11 @@ export default function MasterPage() {
   // Register New Store modal
   const [showRegister, setShowRegister] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // Delete confirmation modal
+  const [storeToDelete, setStoreToDelete] = useState(null);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleting, setDeleting] = useState(false);
   const [form, setForm] = useState({
     name: '',
     phone: '',
@@ -97,16 +102,25 @@ export default function MasterPage() {
     }
   }
 
-  async function handleDeleteStore(s) {
-    if (!window.confirm(`Delete store "${s.name}" (${s.storeLoginId.toUpperCase()}) and all its products & bookings?`)) {
-      return;
-    }
+  function openDeleteModal(s) {
+    setStoreToDelete(s);
+    setDeleteConfirmText('');
+  }
+
+  async function handleConfirmDeleteStore(e) {
+    e.preventDefault();
+    if (!storeToDelete) return;
+    setDeleting(true);
     try {
-      await deleteStore(s.id);
-      showBanner('success', `Deleted store "${s.name}".`);
+      await deleteStore(storeToDelete.id);
+      showBanner('success', `Deleted store "${storeToDelete.name}".`);
+      setStoreToDelete(null);
+      setDeleteConfirmText('');
       await loadOverview();
     } catch (err) {
       showBanner('error', err.message);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -212,9 +226,9 @@ export default function MasterPage() {
                             <span className="badge badge-gold">{s.storeLoginId.toUpperCase()}</span>
                           </div>
                         </td>
-                        <td><strong>{s.phone || '—'}</strong></td>
+                        <td><strong>{s.phone || '-'}</strong></td>
                         <td>
-                          <div style={{ fontSize: '0.82rem' }}>{s.address || '—'}</div>
+                          <div style={{ fontSize: '0.82rem' }}>{s.address || '-'}</div>
                           {s.gstin && <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>GSTIN: {s.gstin}</div>}
                         </td>
                         <td><strong>{s.productCount}</strong></td>
@@ -244,7 +258,7 @@ export default function MasterPage() {
                           </div>
                         </td>
                         <td>
-                          <button className="btn btn-danger btn-sm" onClick={() => handleDeleteStore(s)}>
+                          <button className="btn btn-danger btn-sm" onClick={() => openDeleteModal(s)}>
                             <Trash2 size={14} />
                           </button>
                         </td>
@@ -333,6 +347,60 @@ export default function MasterPage() {
                   </button>
                   <button type="submit" className="btn btn-gold" disabled={saving}>
                     <Store size={15} /> {saving ? 'Registering...' : 'Register Store'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Delete Store Confirmation Modal */}
+      {storeToDelete && (
+        <div className="modal-backdrop" onClick={() => setStoreToDelete(null)}>
+          <div className="modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2 style={{ color: 'var(--danger)', display: 'flex', alignItems: 'center', gap: 8, fontSize: '1.15rem' }}>
+                <AlertTriangle size={18} /> Confirm Store Deletion
+              </h2>
+              <button className="btn btn-outline btn-sm" onClick={() => setStoreToDelete(null)}>
+                <X size={15} /> Close
+              </button>
+            </div>
+            <div className="modal-body">
+              <form onSubmit={handleConfirmDeleteStore} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="alert alert-error" style={{ marginBottom: 0 }}>
+                  <span>
+                    This will permanently delete <strong>{storeToDelete.name}</strong> ({storeToDelete.storeLoginId.toUpperCase()}), along with its{' '}
+                    <strong>{storeToDelete.productCount}</strong> product(s) and <strong>{storeToDelete.bookingCount}</strong> booking(s).
+                  </span>
+                </div>
+
+                <div className="field">
+                  <label>
+                    Type <strong>{storeToDelete.storeLoginId.toUpperCase()}</strong> to confirm *
+                  </label>
+                  <input
+                    autoFocus
+                    required
+                    placeholder={storeToDelete.storeLoginId.toUpperCase()}
+                    value={deleteConfirmText}
+                    onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                  <button type="button" className="btn btn-outline" onClick={() => setStoreToDelete(null)}>
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn btn-danger"
+                    disabled={
+                      deleting ||
+                      deleteConfirmText.trim().toUpperCase() !== storeToDelete.storeLoginId.toUpperCase()
+                    }
+                  >
+                    <Trash2 size={15} /> {deleting ? 'Deleting...' : 'Permanently Delete Store'}
                   </button>
                 </div>
               </form>
