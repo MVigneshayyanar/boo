@@ -198,6 +198,7 @@ export default function AdminPage() {
   // Booking creation state (supports multiple products per customer order)
   const [bookingItems, setBookingItems] = useState([]); // [{ productId, price }]
   const [bookingProductSearch, setBookingProductSearch] = useState('');
+  const [bookingPickerOpen, setBookingPickerOpen] = useState(false);
   const [bookingAvailMap, setBookingAvailMap] = useState({}); // { [productId]: availabilityResult }
   const [bookingForm, setBookingForm] = useState({
     customerName: '',
@@ -1042,231 +1043,227 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* TAB 2: BOOK FOR CUSTOMER (MULTI-PRODUCT WITH IMAGE & SEARCH) */}
+      {/* TAB 2: BOOK FOR CUSTOMER (CLEAN 2-COLUMN LAYOUT) */}
       {activeTab === 'book' && (
-        <div className="card">
-          <h2 style={{ marginTop: 0, marginBottom: 16 }}>Create Customer Booking</h2>
-          <form onSubmit={handleCreateBooking} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            {/* Customer Info */}
-            <div className="form-grid">
-              <div className="field">
-                <label>Customer Name *</label>
-                <input
-                  required
-                  placeholder="e.g. Ananya Sharma"
-                  value={bookingForm.customerName}
-                  onChange={(e) => setBookingForm((prev) => ({ ...prev, customerName: e.target.value }))}
-                />
-              </div>
-              <div className="field">
-                <label>Customer WhatsApp / Phone</label>
-                <input
-                  placeholder="e.g. 9876543210"
-                  value={bookingForm.customerPhone}
-                  onChange={(e) => setBookingForm((prev) => ({ ...prev, customerPhone: e.target.value }))}
-                />
-              </div>
-            </div>
+        <form onSubmit={handleCreateBooking}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: 18, alignItems: 'start' }}>
+            {/* Left: Customer, Dates & Product Search Dropdown */}
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <h2 style={{ margin: 0, fontSize: '1.2rem' }}>New Booking</h2>
 
-            {/* Function & Rental Dates */}
-            <div style={{ background: 'var(--surface-soft)', padding: 14, borderRadius: 12, border: '1px solid var(--border)' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
-                <strong style={{ fontSize: '0.9rem' }}>Function &amp; Rental Dates (Auto: Collection -1 day, Return +1 day)</strong>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <label className="toggle-row" style={{ padding: '5px 10px', background: '#fff' }}>
+              <div className="form-grid" style={{ gap: 10 }}>
+                <div className="field">
+                  <label>Customer Name *</label>
+                  <input
+                    required
+                    placeholder="e.g. Ananya Sharma"
+                    value={bookingForm.customerName}
+                    onChange={(e) => setBookingForm((prev) => ({ ...prev, customerName: e.target.value }))}
+                  />
+                </div>
+                <div className="field">
+                  <label>WhatsApp / Phone</label>
+                  <input
+                    placeholder="9876543210"
+                    value={bookingForm.customerPhone}
+                    onChange={(e) => setBookingForm((prev) => ({ ...prev, customerPhone: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              {/* Compact Date Row */}
+              <div style={{ background: 'var(--surface-soft)', padding: '10px 12px', borderRadius: 10, border: '1px solid var(--border)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--ink-muted)' }}>Function Date *</label>
                     <input
-                      type="checkbox"
-                      checked={bookingForm.editDates}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setBookingForm((prev) => ({
-                          ...prev,
-                          editDates: checked,
-                          collectionDate: checked ? prev.collectionDate : addDays(prev.functionDate, -1),
-                          returnDate: checked ? prev.returnDate : addDays(prev.functionDate, 1)
-                        }));
-                      }}
+                      type="date"
+                      required
+                      style={{ padding: '6px 9px', borderRadius: 8, border: '1px solid var(--border)', fontSize: '0.84rem' }}
+                      value={bookingForm.functionDate}
+                      onChange={(e) => handleFunctionDateChange(e.target.value)}
                     />
-                    <span>Edit Dates (Long Function)</span>
-                  </label>
-                  {bookingForm.editDates && (
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
+                    <span>{bookingForm.collectionDate} → {bookingForm.returnDate}</span>
                     <button
                       type="button"
                       className="btn btn-outline btn-sm"
+                      style={{ padding: '3px 8px', fontSize: '0.74rem' }}
                       onClick={() =>
                         setBookingForm((prev) => ({
                           ...prev,
-                          collectionDate: addDays(prev.functionDate, -1),
-                          returnDate: addDays(prev.functionDate, 1)
+                          editDates: !prev.editDates,
+                          collectionDate: prev.editDates ? addDays(prev.functionDate, -1) : prev.collectionDate,
+                          returnDate: prev.editDates ? addDays(prev.functionDate, 1) : prev.returnDate
                         }))
                       }
                     >
-                      <RotateCcw size={13} /> Reset -1/+1
+                      {bookingForm.editDates ? 'Reset -1/+1' : 'Edit Dates'}
                     </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="form-grid">
-                <div className="field">
-                  <label>Function Date *</label>
-                  <input
-                    type="date"
-                    required
-                    value={bookingForm.functionDate}
-                    onChange={(e) => handleFunctionDateChange(e.target.value)}
-                  />
-                </div>
-                <div className="field">
-                  <label>Collection Date {bookingForm.editDates ? '(Editable)' : '(Auto -1 day)'}</label>
-                  <input
-                    type="date"
-                    required
-                    disabled={!bookingForm.editDates}
-                    value={bookingForm.collectionDate}
-                    onChange={(e) => setBookingForm((prev) => ({ ...prev, collectionDate: e.target.value }))}
-                  />
-                </div>
-                <div className="field">
-                  <label>Return Date {bookingForm.editDates ? '(Editable)' : '(Auto +1 day)'}</label>
-                  <input
-                    type="date"
-                    required
-                    disabled={!bookingForm.editDates}
-                    value={bookingForm.returnDate}
-                    onChange={(e) => setBookingForm((prev) => ({ ...prev, returnDate: e.target.value }))}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Searchable Multi-Product Picker with Images */}
-            <div style={{ border: '1px solid var(--border)', borderRadius: 12, padding: 14 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
-                <strong style={{ fontSize: '0.92rem' }}>
-                  Select Products ({bookingItems.length} selected)
-                </strong>
-                <input
-                  style={{ flex: '1 1 220px', maxWidth: 340, padding: '7px 12px', borderRadius: 9, border: '1px solid var(--border)', fontSize: '0.85rem' }}
-                  placeholder="Search by #code, name, type, color, storage..."
-                  value={bookingProductSearch}
-                  onChange={(e) => setBookingProductSearch(e.target.value)}
-                />
-              </div>
-
-              <div style={{ maxHeight: 240, overflowY: 'auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 8 }}>
-                {searchableBookingProducts.map((p) => {
-                  const isSelected = bookingItems.some((it) => it.productId === p.id);
-                  const av = bookingAvailMap[p.id];
-                  const isFree = !av || av.availableForDates;
-                  return (
-                    <div
-                      key={p.id}
-                      onClick={() => isFree && toggleBookingItem(p)}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 10,
-                        padding: 8,
-                        borderRadius: 10,
-                        border: isSelected ? '2px solid var(--gold)' : '1px solid var(--border)',
-                        background: isSelected ? 'var(--gold-soft)' : !isFree ? '#fef3f2' : '#fff',
-                        cursor: isFree ? 'pointer' : 'not-allowed',
-                        opacity: isFree ? 1 : 0.65
-                      }}
-                    >
-                      <div style={{ width: 46, height: 46, borderRadius: 8, overflow: 'hidden', flexShrink: 0, background: 'var(--surface-soft)', display: 'grid', placeItems: 'center' }}>
-                        {p.imageUrl ? (
-                          <img src={resolveImageUrl(p.imageUrl)} alt={p.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                        ) : (
-                          <Sparkles size={18} color="#b48332" />
-                        )}
-                      </div>
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontSize: '0.82rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          <span style={{ color: 'var(--gold-dark)' }}>#{p.itemCode}</span> · {p.name}
-                        </div>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {p.type} · {p.color} · {p.storageLocation || 'No loc'}
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 2 }}>
-                          <strong style={{ fontSize: '0.8rem', color: 'var(--gold-dark)' }}>{formatCurrency(p.price)}</strong>
-                          {!isFree ? (
-                            <span style={{ fontSize: '0.68rem', color: 'var(--danger)', fontWeight: 600 }}>Booked</span>
-                          ) : isSelected ? (
-                            <span style={{ fontSize: '0.68rem', color: 'var(--emerald)', fontWeight: 700 }}>Selected ✓</span>
-                          ) : null}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Selected Items with Editable Prices */}
-              {bookingItems.length > 0 && (
-                <div style={{ marginTop: 14, borderTop: '1px solid var(--border)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--ink-muted)' }}>
-                    Selected Items (edit price if needed — inventory syncs automatically):
                   </div>
+                </div>
+
+                {bookingForm.editDates && (
+                  <div className="form-grid" style={{ marginTop: 10, gap: 10 }}>
+                    <div className="field">
+                      <label>Collection Date</label>
+                      <input
+                        type="date"
+                        required
+                        value={bookingForm.collectionDate}
+                        onChange={(e) => setBookingForm((prev) => ({ ...prev, collectionDate: e.target.value }))}
+                      />
+                    </div>
+                    <div className="field">
+                      <label>Return Date</label>
+                      <input
+                        type="date"
+                        required
+                        value={bookingForm.returnDate}
+                        onChange={(e) => setBookingForm((prev) => ({ ...prev, returnDate: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Clean Searchable Product Dropdown with Images */}
+              <div style={{ position: 'relative' }}>
+                <div className="field">
+                  <label>Add Products (search by #code, name, color)</label>
+                  <input
+                    placeholder="Type #001, Necklace, Bangle... or click to browse"
+                    value={bookingProductSearch}
+                    onFocus={() => setBookingPickerOpen(true)}
+                    onChange={(e) => {
+                      setBookingProductSearch(e.target.value);
+                      setBookingPickerOpen(true);
+                    }}
+                  />
+                </div>
+
+                {bookingPickerOpen && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '100%',
+                      left: 0,
+                      right: 0,
+                      zIndex: 25,
+                      marginTop: 4,
+                      background: '#fff',
+                      border: '1px solid var(--border)',
+                      borderRadius: 12,
+                      boxShadow: '0 14px 32px rgba(0,0,0,0.12)',
+                      maxHeight: 240,
+                      overflowY: 'auto',
+                      padding: 6
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 8px 6px', borderBottom: '1px solid var(--border)', marginBottom: 4 }}>
+                      <span style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                        Click items to add ({searchableBookingProducts.length})
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        style={{ padding: '2px 8px', fontSize: '0.72rem' }}
+                        onClick={() => setBookingPickerOpen(false)}
+                      >
+                        Done
+                      </button>
+                    </div>
+                    {searchableBookingProducts.map((p) => {
+                      const isSelected = bookingItems.some((it) => it.productId === p.id);
+                      const av = bookingAvailMap[p.id];
+                      const isFree = !av || av.availableForDates;
+                      return (
+                        <div
+                          key={p.id}
+                          onClick={() => isFree && toggleBookingItem(p)}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 10,
+                            padding: '6px 8px',
+                            borderRadius: 8,
+                            background: isSelected ? 'var(--gold-soft)' : 'transparent',
+                            cursor: isFree ? 'pointer' : 'not-allowed',
+                            opacity: isFree ? 1 : 0.55
+                          }}
+                        >
+                          <img
+                            src={resolveImageUrl(p.imageUrl)}
+                            alt={p.name}
+                            style={{ width: 36, height: 36, borderRadius: 6, objectFit: 'cover', flexShrink: 0, background: 'var(--surface-soft)' }}
+                          />
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontSize: '0.84rem', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              <span style={{ color: 'var(--gold-dark)' }}>#{p.itemCode}</span> · {p.name}
+                            </div>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
+                              {p.type} · {p.color} · {formatCurrency(p.price)}
+                            </div>
+                          </div>
+                          {!isFree ? (
+                            <span className="badge badge-red">Booked</span>
+                          ) : isSelected ? (
+                            <span className="badge badge-green">Added ✓</span>
+                          ) : (
+                            <span className="badge badge-neutral">+ Add</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Compact Selected Items List */}
+              {bookingItems.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {bookingItems.map((it) => {
                     const p = products.find((prod) => prod.id === it.productId);
                     if (!p) return null;
                     const av = bookingAvailMap[p.id];
                     const conflict = av && !av.availableForDates;
-                    const changed = it.price !== '' && Number(it.price) !== p.price;
                     return (
                       <div
                         key={p.id}
                         style={{
                           display: 'flex',
                           alignItems: 'center',
-                          gap: 10,
-                          padding: '8px 10px',
-                          borderRadius: 10,
-                          background: conflict ? 'var(--danger-soft)' : 'var(--surface-soft)',
-                          flexWrap: 'wrap'
+                          gap: 8,
+                          padding: '6px 8px',
+                          borderRadius: 9,
+                          background: conflict ? 'var(--danger-soft)' : 'var(--surface-soft)'
                         }}
                       >
                         <img
                           src={resolveImageUrl(p.imageUrl)}
                           alt={p.name}
-                          style={{ width: 38, height: 38, borderRadius: 7, objectFit: 'cover', flexShrink: 0 }}
+                          style={{ width: 34, height: 34, borderRadius: 6, objectFit: 'cover', flexShrink: 0 }}
                         />
-                        <div style={{ flex: '1 1 160px', minWidth: 0 }}>
-                          <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: '0.83rem', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             #{p.itemCode} · {p.name}
                           </div>
-                          {conflict && (
-                            <div style={{ fontSize: '0.74rem', color: 'var(--danger)', fontWeight: 600 }}>
-                              Conflict: already booked for selected dates
-                            </div>
-                          )}
-                          {changed && (
-                            <div style={{ fontSize: '0.72rem', color: 'var(--gold-dark)' }}>
-                              Inventory price will update from {formatCurrency(p.price)}
-                            </div>
-                          )}
+                          {conflict && <div style={{ fontSize: '0.7rem', color: 'var(--danger)' }}>Booked on these dates</div>}
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>₹</span>
-                          <input
-                            type="number"
-                            min="0"
-                            step="1"
-                            required
-                            style={{ width: 92, padding: '6px 8px', borderRadius: 8, border: '1px solid var(--border)' }}
-                            value={it.price}
-                            onChange={(e) => updateBookingItemPrice(p.id, e.target.value)}
-                          />
-                          <button
-                            type="button"
-                            className="btn btn-danger btn-sm"
-                            onClick={() => toggleBookingItem(p)}
-                          >
-                            <Trash2 size={13} />
-                          </button>
-                        </div>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          required
+                          title="Rental price (editing updates inventory)"
+                          style={{ width: 82, padding: '5px 7px', borderRadius: 7, border: '1px solid var(--border)', fontSize: '0.84rem' }}
+                          value={it.price}
+                          onChange={(e) => updateBookingItemPrice(p.id, e.target.value)}
+                        />
+                        <button type="button" className="btn btn-danger btn-sm" style={{ padding: '5px 7px' }} onClick={() => toggleBookingItem(p)}>
+                          <Trash2 size={13} />
+                        </button>
                       </div>
                     );
                   })}
@@ -1274,83 +1271,77 @@ export default function AdminPage() {
               )}
             </div>
 
-            {/* Discount & Notes */}
-            <div className="form-grid">
-              <div className="field">
-                <label>Discount Type</label>
-                <select
-                  value={bookingForm.discountType}
-                  onChange={(e) => setBookingForm((prev) => ({ ...prev, discountType: e.target.value, discountValue: '' }))}
-                >
-                  <option value="none">No Discount</option>
-                  <option value="percentage">Percentage (%)</option>
-                  <option value="amount">Fixed Amount (₹)</option>
-                </select>
+            {/* Right: Compact Order Summary */}
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12, background: 'var(--surface)' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Order Summary</h3>
+
+              <div className="form-grid" style={{ gap: 10 }}>
+                <div className="field">
+                  <label>Discount</label>
+                  <select
+                    value={bookingForm.discountType}
+                    onChange={(e) => setBookingForm((prev) => ({ ...prev, discountType: e.target.value, discountValue: '' }))}
+                  >
+                    <option value="none">No Discount</option>
+                    <option value="percentage">Percentage (%)</option>
+                    <option value="amount">Fixed (₹)</option>
+                  </select>
+                </div>
+
+                {bookingForm.discountType !== 'none' && (
+                  <div className="field">
+                    <label>{bookingForm.discountType === 'percentage' ? '%' : '₹ Amount'}</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max={bookingForm.discountType === 'percentage' ? '100' : undefined}
+                      step="0.01"
+                      placeholder="0"
+                      value={bookingForm.discountValue}
+                      onChange={(e) => setBookingForm((prev) => ({ ...prev, discountValue: e.target.value }))}
+                    />
+                  </div>
+                )}
               </div>
 
-              {bookingForm.discountType !== 'none' && (
-                <div className="field">
-                  <label>{bookingForm.discountType === 'percentage' ? 'Discount (%)' : 'Discount Amount (₹)'}</label>
-                  <input
-                    type="number"
-                    min="0"
-                    max={bookingForm.discountType === 'percentage' ? '100' : undefined}
-                    step="0.01"
-                    placeholder="0"
-                    value={bookingForm.discountValue}
-                    onChange={(e) => setBookingForm((prev) => ({ ...prev, discountValue: e.target.value }))}
-                  />
-                </div>
-              )}
-
               <div className="field">
-                <label>Notes</label>
+                <label>Notes (optional)</label>
                 <input
                   placeholder="Alterations, deposit..."
                   value={bookingForm.notes}
                   onChange={(e) => setBookingForm((prev) => ({ ...prev, notes: e.target.value }))}
                 />
               </div>
-            </div>
 
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 16,
-                padding: '16px 20px',
-                borderRadius: 12,
-                background: 'var(--gold-soft)',
-                border: '1px solid #ebd5a7'
-              }}
-            >
-              <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
-                <div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>Subtotal ({bookingItems.length} item{bookingItems.length === 1 ? '' : 's'})</div>
+              <div style={{ background: 'var(--gold-soft)', padding: 14, borderRadius: 10, border: '1px solid #ebd5a7', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.86rem' }}>
+                  <span>Subtotal ({bookingItems.length} item{bookingItems.length === 1 ? '' : 's'})</span>
                   <strong>{formatCurrency(pricingPreview.base)}</strong>
                 </div>
-                <div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>Discount</div>
-                  <strong style={{ color: 'var(--emerald)' }}>- {formatCurrency(pricingPreview.discountAmount)}</strong>
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>Final Payable</div>
-                  <strong style={{ fontSize: '1.2rem', color: 'var(--gold-dark)' }}>{formatCurrency(pricingPreview.finalPrice)}</strong>
+                {pricingPreview.discountAmount > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.86rem', color: 'var(--emerald)' }}>
+                    <span>Discount</span>
+                    <strong>- {formatCurrency(pricingPreview.discountAmount)}</strong>
+                  </div>
+                )}
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.1rem', fontWeight: 700, color: 'var(--gold-dark)', borderTop: '1px solid #e2c891', paddingTop: 6 }}>
+                  <span>Final Payable</span>
+                  <span>{formatCurrency(pricingPreview.finalPrice)}</span>
                 </div>
               </div>
 
               <button
                 type="submit"
                 className="btn btn-primary"
+                style={{ width: '100%' }}
                 disabled={submittingBooking || bookingItems.length === 0 || pricingPreview.hasUnavailable}
               >
-                <CalendarCheck size={17} /> {submittingBooking ? 'Confirming...' : `Confirm Booking (${bookingItems.length}) & Generate Invoice`}
+                <CalendarCheck size={16} />{' '}
+                {submittingBooking ? 'Confirming...' : `Confirm Booking (${bookingItems.length}) & Invoice`}
               </button>
             </div>
-          </form>
-        </div>
+          </div>
+        </form>
       )}
 
       {/* TAB 3: RETURNS & WHATSAPP REMINDERS */}
