@@ -102,13 +102,14 @@ function mapStoreRow(row) {
   };
 }
 
-function mapProductRow(row, { customerView = false, conflictingBooking = null } = {}) {
+function mapProductRow(row, { customerView = false, conflictingBooking = null, itemCode = null } = {}) {
   const priceVisible = Boolean(row.price_visible);
   const isAvailable = Boolean(row.is_available);
   const availableForDates = isAvailable && !conflictingBooking;
 
   return {
     id: row.id,
+    itemCode: itemCode || String(row.id).padStart(3, '0'),
     storeId: row.store_id,
     name: row.name,
     category: row.category,
@@ -152,6 +153,21 @@ function mapBookingRow(row) {
     productStorageLocation: prod.storage_location || '',
     productImageUrl: prod.image_url || ''
   };
+}
+
+async function fetchStoreItemCodeMap(storeId) {
+  if (!storeId) return new Map();
+  const { data, error } = await supabase
+    .from('products')
+    .select('id')
+    .eq('store_id', storeId)
+    .order('id', { ascending: true });
+  if (error) throw error;
+  const map = new Map();
+  (data || []).forEach((row, idx) => {
+    map.set(row.id, String(idx + 1).padStart(3, '0'));
+  });
+  return map;
 }
 
 async function resolveStoreIdFromQuery(query) {
@@ -434,13 +450,17 @@ app.get('/api/products', requireSupabase, async (req, res) => {
     const { data: rows, error } = await query;
     if (error) throw error;
 
-    const conflictsMap = startDate && endDate ? await fetchConflictsMap(startDate, endDate, storeId) : new Map();
+    const [conflictsMap, codeMap] = await Promise.all([
+      startDate && endDate ? fetchConflictsMap(startDate, endDate, storeId) : Promise.resolve(new Map()),
+      fetchStoreItemCodeMap(storeId)
+    ]);
     const isCustomer = customerView === 'true' || customerView === '1';
 
     let items = (rows || []).map((row) =>
       mapProductRow(row, {
         customerView: isCustomer,
-        conflictingBooking: conflictsMap.get(row.id) || null
+        conflictingBooking: conflictsMap.get(row.id) || null,
+        itemCode: codeMap.get(row.id) || null
       })
     );
 
@@ -617,9 +637,15 @@ app.get('/api/availability', requireSupabase, async (req, res) => {
     const { data: rows, error } = await query;
     if (error) throw error;
 
-    const conflictsMap = await fetchConflictsMap(startDate, endDate, storeId);
+    const [conflictsMap, codeMap] = await Promise.all([
+      fetchConflictsMap(startDate, endDate, storeId),
+      fetchStoreItemCodeMap(storeId)
+    ]);
     const items = (rows || []).map((row) =>
-      mapProductRow(row, { conflictingBooking: conflictsMap.get(row.id) || null })
+      mapProductRow(row, {
+        conflictingBooking: conflictsMap.get(row.id) || null,
+        itemCode: codeMap.get(row.id) || null
+      })
     );
 
     res.json({ startDate, endDate, items });

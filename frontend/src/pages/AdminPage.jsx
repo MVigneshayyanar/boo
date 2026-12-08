@@ -352,6 +352,7 @@ export default function AdminPage() {
       if (invSearch.trim()) {
         const q = invSearch.toLowerCase();
         return (
+          (p.itemCode && p.itemCode.toLowerCase().includes(q)) ||
           p.name.toLowerCase().includes(q) ||
           p.type.toLowerCase().includes(q) ||
           p.color.toLowerCase().includes(q) ||
@@ -950,7 +951,7 @@ export default function AdminPage() {
                   </div>
                   <div className="product-body">
                     <div className="product-meta">
-                      <span className="badge badge-neutral">{p.category}</span>
+                      <span className="badge badge-gold">#{p.itemCode}</span>
                       <span className="badge badge-neutral">{p.type}</span>
                       <span className="badge badge-neutral">{p.color}</span>
                     </div>
@@ -1003,7 +1004,7 @@ export default function AdminPage() {
                   <option value="">-- Choose a Dress or Jewelry Item --</option>
                   {products.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.name} ({p.type} · {p.color}) — {formatCurrency(p.price)} [{p.storageLocation || 'No loc'}]
+                      #{p.itemCode} · {p.name} ({p.type} · {p.color}) — {formatCurrency(p.price)} [{p.storageLocation || 'No loc'}]
                     </option>
                   ))}
                 </select>
@@ -1482,7 +1483,7 @@ export default function AdminPage() {
                 <tbody>
                   {availResult.items.map((item) => (
                     <tr key={item.id}>
-                      <td><strong>{item.name}</strong></td>
+                      <td><span className="badge badge-gold" style={{ marginRight: 6 }}>#{item.itemCode}</span><strong>{item.name}</strong></td>
                       <td>{item.type} · {item.color}</td>
                       <td>{item.storageLocation || '—'}</td>
                       <td>{formatCurrency(item.price)}</td>

@@ -83,6 +83,7 @@ export default function CustomerPage() {
       if (search.trim()) {
         const q = search.toLowerCase();
         return (
+          (p.itemCode && p.itemCode.toLowerCase().includes(q)) ||
           p.name.toLowerCase().includes(q) ||
           p.type.toLowerCase().includes(q) ||
           p.color.toLowerCase().includes(q)
@@ -274,6 +275,7 @@ export default function CustomerPage() {
 
                 <div className="product-body">
                   <div className="product-meta">
+                    <span className="badge badge-gold">#{p.itemCode}</span>
                     <span className="badge badge-neutral">{p.type}</span>
                     <span className="badge badge-neutral">{p.color}</span>
                   </div>
