@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Calendar, Sparkles, Search, CheckCircle2, Tag, MapPin, Phone } from 'lucide-react';
 import { addDays, todayStr, formatCurrency, resolveImageUrl, fetchProducts, fetchStoreByHash } from '../api.js';
+import ProductDetailModal from '../components/ProductDetailModal.jsx';
 
 export default function CustomerPage() {
   const { storeHash } = useParams();
@@ -18,6 +19,7 @@ export default function CustomerPage() {
   const [colorFilter, setColorFilter] = useState('All');
   const [typeFilter, setTypeFilter] = useState('All');
   const [search, setSearch] = useState('');
+  const [viewingProduct, setViewingProduct] = useState(null);
 
   useEffect(() => {
     if (!storeHash) return;
@@ -264,7 +266,12 @@ export default function CustomerPage() {
         ) : (
           <div className="product-grid">
             {filteredProducts.map((p) => (
-              <div className="product-card" key={p.id}>
+              <div
+                className="product-card"
+                key={p.id}
+                style={{ cursor: 'pointer' }}
+                onClick={() => setViewingProduct(p)}
+              >
                 <div className="product-img-wrap">
                   {p.imageUrl ? (
                     <img src={resolveImageUrl(p.imageUrl)} alt={p.name} />
@@ -281,14 +288,25 @@ export default function CustomerPage() {
                   </div>
                   <h3 className="product-title">{p.name}</h3>
 
-                  <div style={{ marginTop: 'auto', paddingTop: 6 }}>
+                  <div style={{ marginTop: 'auto', paddingTop: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                     {p.priceVisible && p.price !== null ? (
                       <div className="product-price">{formatCurrency(p.price)}</div>
                     ) : (
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.84rem', color: 'var(--ink-muted)', fontWeight: 600 }}>
-                        <Tag size={14} color="var(--gold)" /> Price on Request
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.8rem', color: 'var(--ink-muted)', fontWeight: 600 }}>
+                        <Tag size={13} color="var(--gold)" /> On Request
                       </div>
                     )}
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      style={{ padding: '4px 9px', fontSize: '0.74rem' }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setViewingProduct(p);
+                      }}
+                    >
+                      View
+                    </button>
                   </div>
                 </div>
               </div>
@@ -296,6 +314,17 @@ export default function CustomerPage() {
           </div>
         )}
       </div>
+
+      {viewingProduct && (
+        <ProductDetailModal
+          product={viewingProduct}
+          isAdmin={false}
+          store={store}
+          requiredDate={requiredDate}
+          windowInfo={windowInfo}
+          onClose={() => setViewingProduct(null)}
+        />
+      )}
     </div>
   );
 }

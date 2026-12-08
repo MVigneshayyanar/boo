@@ -47,6 +47,7 @@ import {
 import InvoiceModal from '../components/InvoiceModal.jsx';
 import SalesAnalytics from '../components/SalesAnalytics.jsx';
 import SquareImageCropper from '../components/SquareImageCropper.jsx';
+import ProductDetailModal from '../components/ProductDetailModal.jsx';
 
 const STORE_SESSION_KEY = 'atelier_store_session_v1';
 const CUSTOM_COLORS_KEY = 'atelier_custom_colors_v1';
@@ -118,8 +119,9 @@ export default function AdminPage() {
   const [banner, setBanner] = useState(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  // Invoice modal
+  // Invoice & View modals
   const [invoiceBooking, setInvoiceBooking] = useState(null);
+  const [viewingProduct, setViewingProduct] = useState(null);
 
   // Inventory filters & product modal
   const [invSearch, setInvSearch] = useState('');
@@ -933,7 +935,12 @@ export default function AdminPage() {
             <div className="product-grid">
               {filteredProducts.map((p) => (
                 <div className="product-card" key={p.id}>
-                  <div className="product-img-wrap">
+                  <div
+                    className="product-img-wrap"
+                    style={{ cursor: 'pointer' }}
+                    title="Click to view full details"
+                    onClick={() => setViewingProduct(p)}
+                  >
                     <div className="product-badges">
                       <span className={`badge ${p.isAvailable ? 'badge-green' : 'badge-red'}`}>
                         {p.isAvailable ? 'Available' : 'Unavailable'}
@@ -964,20 +971,27 @@ export default function AdminPage() {
 
                     <div className="product-actions">
                       <button className="btn btn-gold btn-sm" style={{ flex: 1 }} onClick={() => startBookingForProduct(p)}>
-                        <CalendarPlus size={14} /> Book
+                        <CalendarPlus size={13} /> Book
+                      </button>
+                      <button
+                        className="btn btn-outline btn-sm"
+                        title="View full details"
+                        onClick={() => setViewingProduct(p)}
+                      >
+                        View
                       </button>
                       <button
                         className="btn btn-outline btn-sm"
                         title="Toggle customer price visibility"
                         onClick={() => handleQuickToggle(p, 'priceVisible')}
                       >
-                        {p.priceVisible ? <Eye size={14} /> : <EyeOff size={14} />}
+                        {p.priceVisible ? <Eye size={13} /> : <EyeOff size={13} />}
                       </button>
                       <button className="btn btn-outline btn-sm" title="Edit product" onClick={() => openEditProductModal(p)}>
-                        <Pencil size={14} />
+                        <Pencil size={13} />
                       </button>
                       <button className="btn btn-danger btn-sm" title="Delete product" onClick={() => handleDeleteProduct(p)}>
-                        <Trash2 size={14} />
+                        <Trash2 size={13} />
                       </button>
                     </div>
                   </div>
@@ -1815,6 +1829,18 @@ export default function AdminPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* PRODUCT DETAIL POPUP MODAL */}
+      {viewingProduct && (
+        <ProductDetailModal
+          product={viewingProduct}
+          isAdmin={true}
+          store={store}
+          onClose={() => setViewingProduct(null)}
+          onBook={(p) => startBookingForProduct(p)}
+          onEdit={(p) => openEditProductModal(p)}
+        />
       )}
 
       {/* INVOICE MODAL */}
