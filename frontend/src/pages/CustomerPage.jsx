@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Calendar, Sparkles, Search, CheckCircle2, Tag, MapPin, Phone, SlidersHorizontal } from 'lucide-react';
-import { addDays, todayStr, formatDate, formatCurrency, resolveImageUrl, fetchProducts, fetchStoreByHash } from '../api.js';
+import { Calendar, Sparkles, Search, CheckCircle2, Tag, MapPin, Phone, SlidersHorizontal, ShoppingCart, MessageCircle, X, Plus, Trash2 } from 'lucide-react';
+import { addDays, todayStr, formatDate, formatCurrency, resolveImageUrl, buildWhatsAppUrl, fetchProducts, fetchStoreByHash } from '../api.js';
 import ProductDetailModal from '../components/ProductDetailModal.jsx';
 import VirtualTryOnModal from '../components/VirtualTryOnModal.jsx';
 
@@ -26,6 +26,73 @@ export default function CustomerPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [viewingProduct, setViewingProduct] = useState(null);
   const [showTryOn, setShowTryOn] = useState(false);
+
+  // Customer Cart + WhatsApp Booking Request
+  const [cartItems, setCartItems] = useState([]);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [custForm, setCustForm] = useState({ name: '', phone: '', notes: '' });
+
+  function toggleCartItem(product) {
+    setCartItems((prev) => {
+      const exists = prev.some((p) => p.id === product.id);
+      return exists ? prev.filter((p) => p.id !== product.id) : [...prev, product];
+    });
+  }
+
+  function handleSendWhatsAppRequest(e) {
+    e.preventDefault();
+    if (cartItems.length === 0 || !store) return;
+
+    const fnDate = dateMode === 'single' ? requiredDate : rangeStart;
+    const pickupDate = dateMode === 'single' ? windowInfo?.startDate || addDays(requiredDate, -1) : rangeStart;
+    const returnDate = dateMode === 'single' ? windowInfo?.endDate || addDays(requiredDate, 1) : rangeEnd;
+
+    const payload = {
+      n: custForm.name.trim(),
+      p: custForm.phone.trim(),
+      d: fnDate,
+      s: pickupDate,
+      e: returnDate,
+      c: dateMode === 'range' ? 1 : 0,
+      ids: cartItems.map((it) => it.id),
+      nt: custForm.notes.trim()
+    };
+
+    // URL-safe base64 encode
+    const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
+    let bin = '';
+    jsonBytes.forEach((b) => {
+      bin += String.fromCharCode(b);
+    });
+    const encoded = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const appOrigin = (import.meta.env.VITE_APP_URL || window.location.origin).replace(/\/+$/, '');
+    const bookingLink = `${appOrigin}/store?cart=${encoded}`;
+
+    const itemLines = cartItems.map(
+      (it, idx) => `${idx + 1}. #${it.itemCode} ${it.name} (${it.type} - ${it.color})`
+    );
+
+    const message = [
+      `Hello *${store.name}*, I would like to book the following items:`,
+      '',
+      ...itemLines,
+      '',
+      `Customer: *${custForm.name.trim()}*`,
+      custForm.phone.trim() ? `Phone: ${custForm.phone.trim()}` : null,
+      `Function Date: *${formatDate(fnDate)}*`,
+      `Pickup -> Return: ${formatDate(pickupDate)} to ${formatDate(returnDate)}`,
+      custForm.notes.trim() ? `Notes: ${custForm.notes.trim()}` : null,
+      '',
+      `Booking Link:`,
+      bookingLink
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const waUrl = buildWhatsAppUrl(store.phone, message);
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+    setCartOpen(false);
+  }
 
   useEffect(() => {
     if (!storeHash) return;
@@ -461,24 +528,24 @@ export default function CustomerPage() {
                   </div>
                   <h3 className="product-title">{p.name}</h3>
 
-                  <div style={{ marginTop: 'auto', paddingTop: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <div style={{ marginTop: 'auto', paddingTop: 6, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 5 }}>
                     {p.priceVisible && p.price !== null ? (
                       <div className="product-price">{formatCurrency(p.price)}</div>
                     ) : (
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: '0.8rem', color: 'var(--ink-muted)', fontWeight: 600 }}>
-                        <Tag size={13} color="var(--gold)" /> On Request
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.74rem', color: 'var(--ink-muted)', fontWeight: 600 }}>
+                        <Tag size={12} color="var(--gold)" /> On Request
                       </div>
                     )}
                     <button
                       type="button"
-                      className="btn btn-outline btn-sm"
-                      style={{ padding: '4px 9px', fontSize: '0.74rem' }}
+                      className={`btn btn-sm ${cartItems.some((c) => c.id === p.id) ? 'btn-primary' : 'btn-gold'}`}
+                      style={{ padding: '4px 8px', fontSize: '0.72rem' }}
                       onClick={(e) => {
                         e.stopPropagation();
-                        setViewingProduct(p);
+                        toggleCartItem(p);
                       }}
                     >
-                      View
+                      {cartItems.some((c) => c.id === p.id) ? 'Added ✓' : '+ Add'}
                     </button>
                   </div>
                 </div>
@@ -501,6 +568,127 @@ export default function CustomerPage() {
 
       {showTryOn && (
         <VirtualTryOnModal products={products} onClose={() => setShowTryOn(false)} />
+      )}
+
+      {/* Floating Round Cart Button (Customer Side) */}
+      {cartItems.length > 0 && (
+        <button
+          type="button"
+          className="floating-cart-btn"
+          style={{ bottom: 20 }}
+          title={`View Cart (${cartItems.length} items)`}
+          aria-label={`View Cart (${cartItems.length} items)`}
+          onClick={() => setCartOpen(true)}
+        >
+          <ShoppingCart size={22} />
+          <span className="floating-cart-badge">{cartItems.length}</span>
+        </button>
+      )}
+
+      {/* Customer Booking Cart Popup Modal */}
+      {cartOpen && (
+        <div className="modal-backdrop" onClick={() => setCartOpen(false)}>
+          <div className="modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2 style={{ fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: 7 }}>
+                <ShoppingCart size={17} color="var(--gold)" /> Your Booking Cart ({cartItems.length})
+              </h2>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setCartOpen(false)}>
+                <X size={14} /> Close
+              </button>
+            </div>
+            <div className="modal-body">
+              <form onSubmit={handleSendWhatsAppRequest} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {/* Selected Products */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 190, overflowY: 'auto' }}>
+                  {cartItems.map((it) => (
+                    <div
+                      key={it.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '6px 8px',
+                        borderRadius: 9,
+                        background: 'var(--surface-soft)'
+                      }}
+                    >
+                      <img
+                        src={resolveImageUrl(it.imageUrl)}
+                        alt={it.name}
+                        style={{ width: 34, height: 34, borderRadius: 6, objectFit: 'cover', flexShrink: 0 }}
+                      />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          #{it.itemCode} {it.name}
+                        </div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
+                          {it.type} · {it.priceVisible && it.price !== null ? formatCurrency(it.price) : 'On Request'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        style={{ padding: '4px 6px' }}
+                        onClick={() => toggleCartItem(it)}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ fontSize: '0.76rem', color: 'var(--gold-dark)', background: 'var(--gold-soft)', padding: '6px 10px', borderRadius: 8, textAlign: 'center', fontWeight: 600 }}>
+                  {dateMode === 'single'
+                    ? `Function: ${formatDate(requiredDate)} (Pickup ${formatDate(windowInfo?.startDate || addDays(requiredDate, -1))} → Return ${formatDate(windowInfo?.endDate || addDays(requiredDate, 1))})`
+                    : `Pickup ${formatDate(rangeStart)} → Return ${formatDate(rangeEnd)}`}
+                </div>
+
+                <div className="field">
+                  <label>Your Name *</label>
+                  <input
+                    required
+                    placeholder="Enter your name"
+                    value={custForm.name}
+                    onChange={(e) => setCustForm((f) => ({ ...f, name: e.target.value }))}
+                  />
+                </div>
+                <div className="field">
+                  <label>Your WhatsApp / Phone *</label>
+                  <input
+                    type="tel"
+                    required
+                    inputMode="numeric"
+                    maxLength={10}
+                    pattern="[0-9]{10}"
+                    placeholder="10-digit mobile number"
+                    value={custForm.phone}
+                    onChange={(e) =>
+                      setCustForm((f) => ({ ...f, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))
+                    }
+                  />
+                </div>
+                <div className="field">
+                  <label>Notes (optional)</label>
+                  <input
+                    placeholder="Any timing or sizing request..."
+                    value={custForm.notes}
+                    onChange={(e) => setCustForm((f) => ({ ...f, notes: e.target.value }))}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="btn btn-gold"
+                  style={{ width: '100%', background: '#16a34a' }}
+                  disabled={cartItems.length === 0}
+                >
+                  <MessageCircle size={16} /> Send Booking on WhatsApp
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

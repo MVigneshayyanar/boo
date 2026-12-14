@@ -1,0 +1,19 @@
+{
+  "name": "Vizha - Jewelry & Dress Rental Studio",
+  "short_name": "Vizha",
+  "description": "Multi-store Jewelry & Dress Rental Management Platform",
+  "start_url": "/store",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#faf7f2",
+  "theme_color": "#b48332",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
