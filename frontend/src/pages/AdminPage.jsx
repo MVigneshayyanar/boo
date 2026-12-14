@@ -461,7 +461,13 @@ export default function AdminPage() {
 
   // Live availability check for all products in the booking date window
   useEffect(() => {
-    if (activeTab !== 'book' || !store?.id || !bookingForm.collectionDate || !bookingForm.returnDate) {
+    if (
+      activeTab !== 'book' ||
+      !store?.id ||
+      !bookingForm.collectionDate ||
+      !bookingForm.returnDate ||
+      bookingForm.collectionDate > bookingForm.returnDate
+    ) {
       return;
     }
     let cancelled = false;
@@ -515,6 +521,7 @@ export default function AdminPage() {
   // Availability checker tab loader
   useEffect(() => {
     if (activeTab !== 'availability' || !store?.id) return;
+    if (availMode === 'customRange' && (!availStart || !availEnd || availStart > availEnd)) return;
     const params =
       availMode === 'functionDate'
         ? { storeId: store.id, date: availDate }
@@ -615,6 +622,7 @@ export default function AdminPage() {
     if (!window.confirm(`Delete "${product.name}"?`)) return;
     try {
       await deleteProduct(product.id);
+      setBookingItems((prev) => prev.filter((it) => it.productId !== product.id));
       showBanner('success', `Deleted "${product.name}".`);
       await loadAll();
     } catch (err) {
@@ -675,6 +683,7 @@ export default function AdminPage() {
     try {
       const totalBase = pricingPreview.base || 1;
       const fixedDiscountTotal = bookingForm.discountType === 'amount' ? pricingPreview.discountAmount : 0;
+      let allocatedDiscount = 0;
       const createdBookings = [];
       let anyPriceSynced = false;
 
@@ -685,7 +694,12 @@ export default function AdminPage() {
         let itemDiscountValue = Number(bookingForm.discountValue) || 0;
 
         if (bookingForm.discountType === 'amount') {
-          itemDiscountValue = Number(((itemPrice / totalBase) * fixedDiscountTotal).toFixed(2));
+          if (i === bookingItems.length - 1) {
+            itemDiscountValue = Math.max(0, Number((fixedDiscountTotal - allocatedDiscount).toFixed(2)));
+          } else {
+            itemDiscountValue = Number(((itemPrice / totalBase) * fixedDiscountTotal).toFixed(2));
+            allocatedDiscount += itemDiscountValue;
+          }
         }
 
         const res = await createBooking({
@@ -711,6 +725,8 @@ export default function AdminPage() {
       showBanner('success', msg);
       setInvoiceBooking(createdBookings);
       setBookingItems([]);
+      setBookingPickerOpen(false);
+      setBookingProductSearch('');
       setBookingForm((prev) => ({
         ...prev,
         customerName: '',
@@ -1413,7 +1429,12 @@ export default function AdminPage() {
                 type="submit"
                 className="btn btn-primary"
                 style={{ width: '100%' }}
-                disabled={submittingBooking || bookingItems.length === 0 || pricingPreview.hasUnavailable}
+                disabled={
+                  submittingBooking ||
+                  bookingItems.length === 0 ||
+                  pricingPreview.hasUnavailable ||
+                  bookingForm.collectionDate > bookingForm.returnDate
+                }
               >
                 <CalendarCheck size={16} />{' '}
                 {submittingBooking ? 'Confirming...' : `Confirm Booking (${bookingItems.length}) & Invoice`}
@@ -1796,11 +1817,18 @@ export default function AdminPage() {
                 />
               </div>
               <div className="field">
-                <label>Store Phone</label>
+                <label>10-Digit Store Phone *</label>
                 <input
-                  placeholder="+91 98765 43210"
+                  type="tel"
+                  required
+                  inputMode="numeric"
+                  maxLength={10}
+                  pattern="[0-9]{10}"
+                  placeholder="9876543210"
                   value={settingsForm.phone}
-                  onChange={(e) => setSettingsForm((s) => ({ ...s, phone: e.target.value }))}
+                  onChange={(e) =>
+                    setSettingsForm((s) => ({ ...s, phone: e.target.value.replace(/\D/g, '').slice(0, 10) }))
+                  }
                 />
               </div>
             </div>

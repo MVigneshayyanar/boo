@@ -52,11 +52,16 @@ export default function SalesAnalytics({ bookings }) {
     });
   }, [bookings, period, rangeStart, rangeEnd, today]);
 
-  // KPI Metrics
+  // KPI Metrics (counts grouped orders/bills accurately, not individual line items)
   const kpis = useMemo(() => {
     const totalRevenue = filteredBookings.reduce((sum, b) => sum + Number(b.finalPrice || 0), 0);
     const totalDiscount = filteredBookings.reduce((sum, b) => sum + Number(b.discountAmount || 0), 0);
-    const count = filteredBookings.length;
+    const billKeys = new Set(
+      filteredBookings.map(
+        (b) => `${(b.customerName || '').trim().toLowerCase()}|${(b.customerPhone || '').trim()}|${b.functionDate}|${b.collectionDate}|${b.returnDate}`
+      )
+    );
+    const count = billKeys.size;
     const avgOrder = count > 0 ? totalRevenue / count : 0;
     return { totalRevenue, totalDiscount, count, avgOrder };
   }, [filteredBookings]);

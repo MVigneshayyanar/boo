@@ -184,14 +184,20 @@ async function resolveStoreIdFromQuery(query) {
   return null;
 }
 
+function todayIstStr() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+}
+
 async function findConflictingBooking(productId, startDate, endDate, excludeBookingId = null) {
+  const today = todayIstStr();
   let query = supabase
     .from('bookings')
     .select('*')
     .eq('product_id', productId)
     .neq('status', 'Cancelled')
+    .neq('status', 'Returned')
     .lte('collection_date', endDate)
-    .gte('return_date', startDate)
+    .or(`return_date.gte.${startDate},return_date.lt.${today}`)
     .order('collection_date', { ascending: true })
     .limit(1);
 
@@ -205,12 +211,14 @@ async function findConflictingBooking(productId, startDate, endDate, excludeBook
 }
 
 async function fetchConflictsMap(startDate, endDate, storeId = null) {
+  const today = todayIstStr();
   let query = supabase
     .from('bookings')
     .select('*')
     .neq('status', 'Cancelled')
+    .neq('status', 'Returned')
     .lte('collection_date', endDate)
-    .gte('return_date', startDate)
+    .or(`return_date.gte.${startDate},return_date.lt.${today}`)
     .order('collection_date', { ascending: true });
 
   if (storeId) {
@@ -380,7 +388,7 @@ app.get('/api/master/overview', requireSupabase, async (_req, res) => {
       await Promise.all([
         supabase.from('stores').select('*').order('created_at', { ascending: false }),
         supabase.from('products').select('id, store_id, is_available'),
-        supabase.from('bookings').select('id, store_id, final_price, status, created_at')
+        supabase.from('bookings').select('id, store_id, customer_name, customer_phone, function_date, collection_date, return_date, final_price, status, created_at')
       ]);
 
     if (sErr) throw sErr;
@@ -392,24 +400,27 @@ app.get('/api/master/overview', requireSupabase, async (_req, res) => {
       prodByStore.set(p.store_id, (prodByStore.get(p.store_id) || 0) + 1);
     }
 
-    const bookByStore = new Map();
+    const billSetsByStore = new Map();
     const revByStore = new Map();
     let totalRevenue = 0;
-    let totalActiveBookings = 0;
+    const allBillKeys = new Set();
 
     for (const b of bookings || []) {
       if (b.status === 'Cancelled') continue;
-      totalActiveBookings += 1;
+      const billKey = `${b.store_id}|${(b.customer_name || '').trim().toLowerCase()}|${(b.customer_phone || '').trim()}|${b.function_date}|${b.collection_date}|${b.return_date}`;
+      allBillKeys.add(billKey);
+      if (!billSetsByStore.has(b.store_id)) billSetsByStore.set(b.store_id, new Set());
+      billSetsByStore.get(b.store_id).add(billKey);
+
       const amt = Number(b.final_price || 0);
       totalRevenue += amt;
-      bookByStore.set(b.store_id, (bookByStore.get(b.store_id) || 0) + 1);
       revByStore.set(b.store_id, (revByStore.get(b.store_id) || 0) + amt);
     }
 
     const storeRows = (stores || []).map((s) => ({
       ...mapStoreRow(s),
       productCount: prodByStore.get(s.id) || 0,
-      bookingCount: bookByStore.get(s.id) || 0,
+      bookingCount: billSetsByStore.get(s.id)?.size || 0,
       totalRevenue: revByStore.get(s.id) || 0
     }));
 
@@ -417,7 +428,7 @@ app.get('/api/master/overview', requireSupabase, async (_req, res) => {
       stats: {
         totalStores: storeRows.length,
         totalProducts: (products || []).length,
-        totalBookings: totalActiveBookings,
+        totalBookings: allBillKeys.size,
         totalRevenue
       },
       stores: storeRows
@@ -451,7 +462,23 @@ app.put('/api/stores/:id', requireSupabase, async (req, res) => {
     if (name !== undefined) updates.name = String(name).trim();
     if (address !== undefined) updates.address = String(address).trim();
     if (gstin !== undefined) updates.gstin = String(gstin).trim();
-    if (phone !== undefined) updates.phone = String(phone).trim();
+    if (phone !== undefined) {
+      const cleanPhone = String(phone).replace(/\D/g, '');
+      if (!/^\d{10}$/.test(cleanPhone)) {
+        return res.status(400).json({ error: 'Store phone must be a valid 10-digit number' });
+      }
+      const { data: dupPhone, error: dupErr } = await supabase
+        .from('stores')
+        .select('id')
+        .eq('phone', cleanPhone)
+        .neq('id', id)
+        .maybeSingle();
+      if (dupErr) throw dupErr;
+      if (dupPhone) {
+        return res.status(409).json({ error: 'Another store is already registered with this 10-digit phone number' });
+      }
+      updates.phone = cleanPhone;
+    }
     if (description !== undefined) updates.description = String(description).trim();
 
     const { data, error } = await supabase.from('stores').update(updates).eq('id', id).select().single();
@@ -591,7 +618,8 @@ app.post('/api/products', requireSupabase, upload.single('image'), async (req, r
       .single();
 
     if (error) throw error;
-    res.status(201).json(mapProductRow(data));
+    const codeMap = await fetchStoreItemCodeMap(Number(storeId));
+    res.status(201).json(mapProductRow(data, { itemCode: codeMap.get(data.id) || null }));
   } catch (err) {
     console.error('POST /api/products error:', err);
     res.status(500).json({ error: err.message || 'Failed to create product' });
@@ -775,6 +803,12 @@ app.post('/api/bookings', requireSupabase, async (req, res) => {
 
     if (prodErr) throw prodErr;
     if (!product) return res.status(404).json({ error: 'Product not found' });
+    if (storeId && Number(product.store_id) !== Number(storeId)) {
+      return res.status(403).json({ error: 'Product does not belong to this store.' });
+    }
+    if (!product.is_available) {
+      return res.status(409).json({ error: `"${product.name}" is currently marked Unavailable in inventory.` });
+    }
 
     const resolvedStoreId = Number(storeId || product.store_id);
     const collectionDate = isValidDateStr(customCollectionDate) ? customCollectionDate : addDays(functionDate, -1);
@@ -868,7 +902,7 @@ app.patch('/api/bookings/:id', requireSupabase, async (req, res) => {
       return res.status(400).json({ error: 'Collection date cannot be after return date' });
     }
 
-    if (status !== 'Cancelled') {
+    if (status !== 'Cancelled' && status !== 'Returned') {
       const conflict = await findConflictingBooking(existing.product_id, collectionDate, returnDate, id);
       if (conflict) {
         return res.status(409).json({
@@ -908,6 +942,151 @@ app.delete('/api/bookings/:id', requireSupabase, async (req, res) => {
   } catch (err) {
     console.error('DELETE /api/bookings/:id error:', err);
     res.status(500).json({ error: err.message || 'Failed to delete booking' });
+  }
+});
+
+// ========================
+// GEMINI AI VIRTUAL TRY-ON
+// ========================
+
+async function fetchImageAsBase64(imageUrl, req) {
+  if (!imageUrl) return null;
+  if (imageUrl.startsWith('data:')) {
+    const match = imageUrl.match(/^data:([^;]+);base64,(.+)$/);
+    if (!match) return null;
+    return { mimeType: match[1], data: match[2] };
+  }
+
+  // Local /uploads asset
+  if (imageUrl.startsWith('/uploads/')) {
+    const localPath = path.join(uploadsDir, path.basename(imageUrl));
+    if (fs.existsSync(localPath)) {
+      const buf = fs.readFileSync(localPath);
+      const ext = path.extname(localPath).toLowerCase();
+      const mimeType =
+        ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : ext === '.svg' ? 'image/svg+xml' : 'image/jpeg';
+      return { mimeType, data: buf.toString('base64') };
+    }
+  }
+
+  const fullUrl = imageUrl.startsWith('http') ? imageUrl : `${req.protocol}://${req.get('host')}${imageUrl}`;
+  const resp = await fetch(fullUrl);
+  if (!resp.ok) throw new Error(`Failed to fetch jewelry image: ${fullUrl}`);
+  const contentType = resp.headers.get('content-type') || 'image/jpeg';
+  const arrayBuf = await resp.arrayBuffer();
+  return {
+    mimeType: contentType.split(';')[0].trim(),
+    data: Buffer.from(arrayBuf).toString('base64')
+  };
+}
+
+app.post('/api/tryon/generate', async (req, res) => {
+  try {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      return res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured in backend environment variables.'
+      });
+    }
+
+    const { customerImageDataUrl, items = [] } = req.body || {};
+    if (!customerImageDataUrl || !Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'Customer photo and at least one jewelry item are required.' });
+    }
+
+    const customerImg = await fetchImageAsBase64(customerImageDataUrl, req);
+    if (!customerImg) {
+      return res.status(400).json({ error: 'Invalid customer image format.' });
+    }
+
+    const itemDescriptions = [];
+    const parts = [];
+
+    // First image: customer portrait
+    parts.push({
+      inline_data: {
+        mime_type: customerImg.mimeType,
+        data: customerImg.data
+      }
+    });
+
+    // Next images: each selected jewelry piece (1 per type)
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const imgData = await fetchImageAsBase64(item.imageUrl, req);
+      if (!imgData) continue;
+      parts.push({
+        inline_data: {
+          mime_type: imgData.mimeType,
+          data: imgData.data
+        }
+      });
+      itemDescriptions.push(`Image ${i + 2}: ${item.type || 'Jewelry'} - "${item.name || 'Ornament'}"`);
+    }
+
+    if (itemDescriptions.length === 0) {
+      return res.status(400).json({ error: 'Could not load any of the selected jewelry images.' });
+    }
+
+    const prompt = [
+      'You are an expert bridal jewelry virtual try-on stylist and photo editor.',
+      'Image 1 is the customer portrait photo.',
+      'The following images are the exact jewelry items the customer wants to wear:',
+      ...itemDescriptions,
+      '',
+      'Generate a single photorealistic image of the EXACT same person from Image 1 wearing ALL of the provided jewelry items naturally and accurately:',
+      '- Keep the person’s exact face, identity, expression, skin tone, hair, clothing, pose, lighting, and background unchanged.',
+      '- Place each jewelry piece in its natural anatomical position (earrings/jhumkas on both earlobes, maang tikka/nethi chutti centered on the forehead hairline, necklace/choker draped naturally on the neck/collarbone, nose ring on the nose, bangles on wrists if visible).',
+      '- Match the exact design, color, gold/gemstone details, scale, shadows, and lighting of each jewelry piece so it looks 100% real and naturally worn.',
+      '- Output ONLY the final edited portrait image.'
+    ].join('\n');
+
+    parts.push({ text: prompt });
+
+    const model = process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image';
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+    const geminiResp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts }],
+        generationConfig: {
+          responseModalities: ['IMAGE', 'TEXT']
+        }
+      })
+    });
+
+    const geminiJson = await geminiResp.json();
+    if (!geminiResp.ok) {
+      const msg = geminiJson?.error?.message || `Gemini API error (${geminiResp.status})`;
+      return res.status(502).json({ error: msg });
+    }
+
+    const candidates = geminiJson?.candidates || [];
+    const responseParts = candidates[0]?.content?.parts || [];
+    let generatedImage = null;
+    let responseText = '';
+
+    for (const p of responseParts) {
+      const inline = p.inlineData || p.inline_data;
+      if (inline?.data) {
+        const mime = inline.mimeType || inline.mime_type || 'image/png';
+        generatedImage = `data:${mime};base64,${inline.data}`;
+      }
+      if (p.text) responseText += p.text;
+    }
+
+    if (!generatedImage) {
+      return res.status(502).json({
+        error: responseText || 'Gemini did not return a generated image. Please try again with a clearer portrait photo.'
+      });
+    }
+
+    res.json({ imageDataUrl: generatedImage, text: responseText });
+  } catch (err) {
+    console.error('POST /api/tryon/generate error:', err);
+    res.status(500).json({ error: err.message || 'Failed to generate virtual try-on' });
   }
 });
 

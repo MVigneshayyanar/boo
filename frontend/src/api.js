@@ -1,4 +1,4 @@
-﻿const API_BASE = import.meta.env.VITE_API_BASE || '';
+const API_BASE = import.meta.env.VITE_API_BASE || '';
 
 async function handleJson(res) {
   const data = await res.json().catch(() => ({}));
@@ -176,5 +176,15 @@ export async function updateBooking(id, payload) {
 
 export async function deleteBooking(id) {
   const res = await fetch(`${API_BASE}/api/bookings/${id}`, { method: 'DELETE' });
+  return handleJson(res);
+}
+
+// Gemini AI Virtual Try-On
+export async function generateVirtualTryOn(payload) {
+  const res = await fetch(`${API_BASE}/api/tryon/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
   return handleJson(res);
 }

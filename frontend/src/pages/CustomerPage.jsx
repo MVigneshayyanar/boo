@@ -1,8 +1,9 @@
-﻿import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { Calendar, Sparkles, Search, CheckCircle2, Tag, MapPin, Phone } from 'lucide-react';
 import { addDays, todayStr, formatCurrency, resolveImageUrl, fetchProducts, fetchStoreByHash } from '../api.js';
 import ProductDetailModal from '../components/ProductDetailModal.jsx';
+import VirtualTryOnModal from '../components/VirtualTryOnModal.jsx';
 
 export default function CustomerPage() {
   const { storeHash } = useParams();
@@ -20,6 +21,7 @@ export default function CustomerPage() {
   const [typeFilter, setTypeFilter] = useState('All');
   const [search, setSearch] = useState('');
   const [viewingProduct, setViewingProduct] = useState(null);
+  const [showTryOn, setShowTryOn] = useState(false);
 
   useEffect(() => {
     if (!storeHash) return;
@@ -128,6 +130,14 @@ export default function CustomerPage() {
                 </div>
               </div>
             </div>
+
+            <button
+              type="button"
+              className="btn btn-gold btn-sm"
+              onClick={() => setShowTryOn(true)}
+            >
+              <Sparkles size={15} /> Virtual Try-On
+            </button>
           </div>
         </header>
       )}
@@ -140,6 +150,7 @@ export default function CustomerPage() {
               <Calendar size={15} color="var(--gold)" />
               <input
                 type="date"
+                min={todayStr()}
                 aria-label="Required Function Date"
                 title="Required Function Date"
                 style={{
@@ -323,6 +334,10 @@ export default function CustomerPage() {
           windowInfo={windowInfo}
           onClose={() => setViewingProduct(null)}
         />
+      )}
+
+      {showTryOn && (
+        <VirtualTryOnModal products={products} onClose={() => setShowTryOn(false)} />
       )}
     </div>
   );
