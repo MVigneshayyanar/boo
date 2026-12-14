@@ -22,12 +22,14 @@ import {
   LogOut,
   Settings,
   Store,
-  BarChart3
+  BarChart3,
+  SlidersHorizontal
 } from 'lucide-react';
 import {
   addDays,
   todayStr,
   daysBetween,
+  formatDate,
   formatCurrency,
   resolveImageUrl,
   buildWhatsAppUrl,
@@ -119,15 +121,21 @@ export default function AdminPage() {
 
   // Dashboard state
   const [activeTab, setActiveTab] = useState('inventory');
+  const [returnsSubTab, setReturnsSubTab] = useState('pickup'); // 'pickup' | 'today' | 'overdue'
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [products, setProducts] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(false);
   const [banner, setBanner] = useState(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
-  // Invoice & View modals
+  // Invoice, View, Pickup & Return Storage modals
   const [invoiceBooking, setInvoiceBooking] = useState(null);
   const [viewingProduct, setViewingProduct] = useState(null);
+  const [pickupBillModal, setPickupBillModal] = useState(null); // bill
+  const [savingPickup, setSavingPickup] = useState(false);
+  const [returnBillModal, setReturnBillModal] = useState(null); // { bill, storageByProductId: { [productId]: string } }
+  const [savingReturn, setSavingReturn] = useState(false);
 
   // Inventory filters & product modal
   const [invSearch, setInvSearch] = useState('');
@@ -135,6 +143,7 @@ export default function AdminPage() {
   const [invColor, setInvColor] = useState('All');
   const [invType, setInvType] = useState('All');
   const [invStatus, setInvStatus] = useState('All');
+  const [invFiltersOpen, setInvFiltersOpen] = useState(false);
 
   const [editingProduct, setEditingProduct] = useState(null);
   const [productForm, setProductForm] = useState(EMPTY_PRODUCT);
@@ -215,6 +224,7 @@ export default function AdminPage() {
     editDates: false,
     discountType: 'none',
     discountValue: '',
+    advancePaid: '',
     notes: ''
   });
   const [submittingBooking, setSubmittingBooking] = useState(false);
@@ -393,16 +403,38 @@ export default function AdminPage() {
   }
 
   // Inventory filter options
+  const invHasDress = useMemo(() => products.some((p) => p.category === 'Dress'), [products]);
+  const invHasJewelry = useMemo(() => products.some((p) => p.category === 'Jewelry'), [products]);
+  const showInvCategoryFilter = invHasDress && invHasJewelry;
   const invColorOptions = useMemo(() => ['All', ...Array.from(new Set(products.map((p) => p.color).filter(Boolean))).sort()], [products]);
   const invTypeOptions = useMemo(() => ['All', ...Array.from(new Set(products.map((p) => p.type).filter(Boolean))).sort()], [products]);
 
+  // Live rental status per product (from active bookings: Overdue / Rented Out / Available / Unavailable)
+  const productLiveStatusMap = useMemo(() => {
+    const map = {};
+    const nowStr = todayStr();
+    for (const b of bookings) {
+      if (b.status === 'Returned' || b.status === 'Cancelled') continue;
+      const isOverdue = b.returnDate < nowStr;
+      const isOutNow = b.status === 'Collected' || (b.collectionDate <= nowStr && b.returnDate >= nowStr);
+      if (isOverdue) {
+        map[b.productId] = { label: 'Overdue', badge: 'badge-red', key: 'Overdue', booking: b };
+      } else if (isOutNow && map[b.productId]?.key !== 'Overdue') {
+        map[b.productId] = { label: 'Rented Out', badge: 'badge-red', key: 'Rented Out', booking: b };
+      }
+    }
+    return map;
+  }, [bookings]);
+
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
+      const live = productLiveStatusMap[p.id];
+      const effectiveStatus = !p.isAvailable ? 'Unavailable' : live ? live.key : 'Available';
+
       if (invCategory !== 'All' && p.category !== invCategory) return false;
       if (invColor !== 'All' && p.color !== invColor) return false;
       if (invType !== 'All' && p.type !== invType) return false;
-      if (invStatus === 'Available' && !p.isAvailable) return false;
-      if (invStatus === 'Unavailable' && p.isAvailable) return false;
+      if (invStatus !== 'All' && effectiveStatus !== invStatus) return false;
       if (invSearch.trim()) {
         const q = invSearch.toLowerCase();
         return (
@@ -415,19 +447,25 @@ export default function AdminPage() {
       }
       return true;
     });
-  }, [products, invCategory, invColor, invType, invStatus, invSearch]);
+  }, [products, productLiveStatusMap, invCategory, invColor, invType, invStatus, invSearch]);
 
   // Group multi-product bookings from the same customer & rental dates into a single bill
   function groupBookingsIntoBills(list) {
     const map = new Map();
     for (const b of list) {
       const key = `${(b.customerName || '').trim().toLowerCase()}|${(b.customerPhone || '').trim()}|${b.functionDate}|${b.collectionDate}|${b.returnDate}`;
+      const itemBalance =
+        b.status === 'Picked Up' || b.status === 'Collected' || b.status === 'Returned'
+          ? 0
+          : Math.max(0, Number(b.finalPrice || 0) - Number(b.advancePaid || 0));
       const existing = map.get(key);
       if (existing) {
         existing.items.push(b);
         existing.totalBase += Number(b.basePrice || 0);
         existing.totalDiscount += Number(b.discountAmount || 0);
         existing.totalFinal += Number(b.finalPrice || 0);
+        existing.totalAdvance += Number(b.advancePaid || 0);
+        existing.totalBalance += itemBalance;
       } else {
         map.set(key, {
           key,
@@ -441,22 +479,29 @@ export default function AdminPage() {
           items: [b],
           totalBase: Number(b.basePrice || 0),
           totalDiscount: Number(b.discountAmount || 0),
-          totalFinal: Number(b.finalPrice || 0)
+          totalFinal: Number(b.finalPrice || 0),
+          totalAdvance: Number(b.advancePaid || 0),
+          totalBalance: itemBalance
         });
       }
     }
     return Array.from(map.values());
   }
 
-  // Today's Returns & Overdue Returns (grouped by bill)
+  // Today's Pickups, Today's Returns & Overdue Returns (grouped by bill)
   const today = todayStr();
   const activeReturns = useMemo(() => {
     const active = bookings.filter((b) => b.status !== 'Returned' && b.status !== 'Cancelled');
+    const pendingPickups = groupBookingsIntoBills(
+      active
+        .filter((b) => (b.status === 'Booked' || b.status === 'Confirmed') && b.collectionDate <= today && b.returnDate >= today)
+        .sort((a, b) => a.collectionDate.localeCompare(b.collectionDate))
+    );
     const overdue = groupBookingsIntoBills(
       active.filter((b) => b.returnDate < today).sort((a, b) => a.returnDate.localeCompare(b.returnDate))
     );
     const dueToday = groupBookingsIntoBills(active.filter((b) => b.returnDate === today));
-    return { overdue, dueToday, totalCount: overdue.length + dueToday.length };
+    return { pendingPickups, overdue, dueToday, totalCount: overdue.length + dueToday.length + pendingPickups.length };
   }, [bookings, today]);
 
   // Live availability check for all products in the booking date window
@@ -532,8 +577,9 @@ export default function AdminPage() {
   }, [activeTab, store?.id, availMode, availDate, availStart, availEnd]);
 
   const filteredBookings = useMemo(() => {
+    const normalizeStatus = (s) => (s === 'Confirmed' ? 'Booked' : s === 'Collected' ? 'Picked Up' : s);
     return bookings.filter((b) => {
-      if (historyStatus !== 'All' && b.status !== historyStatus) return false;
+      if (historyStatus !== 'All' && normalizeStatus(b.status) !== historyStatus) return false;
       if (historySearch.trim()) {
         const q = historySearch.toLowerCase();
         return (
@@ -666,12 +712,14 @@ export default function AdminPage() {
       discountAmount = Math.min(base, dVal);
     }
     const finalPrice = Math.max(0, Number((base - discountAmount).toFixed(2)));
+    const advancePaid = Math.min(finalPrice, Math.max(0, Number(bookingForm.advancePaid) || 0));
+    const balanceDue = Math.max(0, Number((finalPrice - advancePaid).toFixed(2)));
     const hasUnavailable = bookingItems.some((it) => {
       const av = bookingAvailMap[it.productId];
       return av && !av.availableForDates;
     });
-    return { base, discountAmount, finalPrice, hasUnavailable };
-  }, [bookingItems, bookingForm.discountType, bookingForm.discountValue, bookingAvailMap]);
+    return { base, discountAmount, finalPrice, advancePaid, balanceDue, hasUnavailable };
+  }, [bookingItems, bookingForm.discountType, bookingForm.discountValue, bookingForm.advancePaid, bookingAvailMap]);
 
   async function handleCreateBooking(e) {
     e.preventDefault();
@@ -683,7 +731,9 @@ export default function AdminPage() {
     try {
       const totalBase = pricingPreview.base || 1;
       const fixedDiscountTotal = bookingForm.discountType === 'amount' ? pricingPreview.discountAmount : 0;
+      const totalAdvance = pricingPreview.advancePaid;
       let allocatedDiscount = 0;
+      let allocatedAdvance = 0;
       const createdBookings = [];
       let anyPriceSynced = false;
 
@@ -702,6 +752,16 @@ export default function AdminPage() {
           }
         }
 
+        let itemAdvance = 0;
+        if (totalAdvance > 0) {
+          if (i === bookingItems.length - 1) {
+            itemAdvance = Math.max(0, Number((totalAdvance - allocatedAdvance).toFixed(2)));
+          } else {
+            itemAdvance = Number(((itemPrice / totalBase) * totalAdvance).toFixed(2));
+            allocatedAdvance += itemAdvance;
+          }
+        }
+
         const res = await createBooking({
           storeId: store.id,
           productId: Number(it.productId),
@@ -713,6 +773,7 @@ export default function AdminPage() {
           price: itemPrice,
           discountType: itemDiscountType,
           discountValue: itemDiscountValue,
+          advancePaid: itemAdvance,
           notes: bookingForm.notes
         });
         createdBookings.push(res.booking);
@@ -720,8 +781,8 @@ export default function AdminPage() {
       }
 
       const msg = anyPriceSynced
-        ? `Confirmed ${createdBookings.length} item(s) for ${bookingForm.customerName}! Updated inventory prices automatically.`
-        : `Confirmed ${createdBookings.length} item(s) for ${bookingForm.customerName}!`;
+        ? `Booked ${createdBookings.length} item(s) for ${bookingForm.customerName}! Updated inventory prices automatically.`
+        : `Booked ${createdBookings.length} item(s) for ${bookingForm.customerName}! Balance due at pickup: ${formatCurrency(pricingPreview.balanceDue)}.`;
       showBanner('success', msg);
       setInvoiceBooking(createdBookings);
       setBookingItems([]);
@@ -733,6 +794,7 @@ export default function AdminPage() {
         customerPhone: '',
         discountType: 'none',
         discountValue: '',
+        advancePaid: '',
         notes: ''
       }));
       await loadAll();
@@ -781,9 +843,74 @@ export default function AdminPage() {
   const allBillsCount = useMemo(() => groupBookingsIntoBills(bookings).length, [bookings]);
   const filteredBills = useMemo(() => groupBookingsIntoBills(filteredBookings), [filteredBookings]);
 
-  async function handleBillStatusChange(bill, newStatus) {
+  function openReturnStorageModal(bill) {
+    const storageByProductId = {};
+    bill.items.forEach((it) => {
+      const prod = products.find((p) => p.id === it.productId);
+      storageByProductId[it.productId] = prod?.storageLocation || it.productStorageLocation || '';
+    });
+    setReturnBillModal({ bill, storageByProductId });
+  }
+
+  async function handleConfirmReturnWithStorage(e) {
+    e.preventDefault();
+    if (!returnBillModal) return;
+    setSavingReturn(true);
     try {
-      await Promise.all(bill.items.map((item) => updateBooking(item.id, { status: newStatus })));
+      const { bill, storageByProductId } = returnBillModal;
+      // 1. Update each returned product's storage location in inventory
+      await Promise.all(
+        bill.items.map((item) =>
+          updateProduct(item.productId, {
+            storageLocation: (storageByProductId[item.productId] || '').trim()
+          })
+        )
+      );
+      // 2. Mark all items in the bill as Returned
+      await Promise.all(bill.items.map((item) => updateBooking(item.id, { status: 'Returned' })));
+      showBanner('success', `Bill #${bill.id} marked Returned & storage locations updated!`);
+      setReturnBillModal(null);
+      await loadAll();
+    } catch (err) {
+      showBanner('error', err.message);
+    } finally {
+      setSavingReturn(false);
+    }
+  }
+
+  async function handleConfirmDeliverPickup() {
+    if (!pickupBillModal) return;
+    setSavingPickup(true);
+    try {
+      const bill = pickupBillModal;
+      await Promise.all(
+        bill.items.map((item) => updateBooking(item.id, { status: 'Picked Up', collectRemaining: true }))
+      );
+      const msg =
+        bill.totalBalance > 0
+          ? `Bill #${bill.id} delivered! Collected ${formatCurrency(bill.totalBalance)} and marked Picked Up.`
+          : `Bill #${bill.id} delivered and marked Picked Up!`;
+      showBanner('success', msg);
+      setPickupBillModal(null);
+      await loadAll();
+    } catch (err) {
+      showBanner('error', err.message);
+    } finally {
+      setSavingPickup(false);
+    }
+  }
+
+  async function handleBillStatusChange(bill, newStatus, extra = {}) {
+    if (newStatus === 'Returned') {
+      openReturnStorageModal(bill);
+      return;
+    }
+    if (newStatus === 'Picked Up') {
+      setPickupBillModal(bill);
+      return;
+    }
+    try {
+      await Promise.all(bill.items.map((item) => updateBooking(item.id, { status: newStatus, ...extra })));
       showBanner('success', `Bill #${bill.id} (${bill.items.length} item${bill.items.length === 1 ? '' : 's'}) marked as ${newStatus}.`);
       await loadAll();
     } catch (err) {
@@ -922,77 +1049,50 @@ export default function AdminPage() {
 
   return (
     <div>
-      {/* Single-Line Sticky Topbar */}
+      {/* Single-Line Sticky Topbar (Store ID moved to Store Settings) */}
       <header className="topbar">
-        <div
-          className="topbar-inner"
-          style={{
-            padding: '10px 24px',
-            flexWrap: 'nowrap',
-            gap: 12,
-            overflowX: 'auto'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+        <div className="topbar-inner store-topbar-single">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
             <span className="brand-title" style={{ whiteSpace: 'nowrap' }}>Vizha</span>
             <span style={{ color: 'var(--border)' }}>|</span>
-            <span style={{ fontSize: '1rem', fontWeight: 700, whiteSpace: 'nowrap' }}>{store.name}</span>
-            <span className="badge badge-gold" style={{ whiteSpace: 'nowrap' }}>
-              ID: {store.storeLoginId.toUpperCase()}
+            <span style={{ fontSize: '0.96rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {store.name}
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flex: '1 1 auto', minWidth: 200 }}>
-            <span style={{ fontSize: '0.76rem', color: 'var(--ink-muted)', whiteSpace: 'nowrap' }}>Customer Link:</span>
-            <code
-              style={{
-                fontSize: '0.74rem',
-                background: 'var(--surface-soft)',
-                padding: '4px 8px',
-                borderRadius: 6,
-                border: '1px solid var(--border)',
-                maxWidth: 260,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              {customerStoreUrl}
-            </code>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            <button className="btn btn-gold btn-sm hide-mobile" onClick={openNewProductModal}>
+              <Plus size={15} /> Add Product
+            </button>
             <button
               className="btn btn-outline btn-sm"
-              style={{ flexShrink: 0 }}
+              title="Copy customer store link"
               onClick={() => {
                 navigator.clipboard.writeText(customerStoreUrl);
                 setCopiedLink(true);
                 setTimeout(() => setCopiedLink(false), 2000);
               }}
             >
-              <Copy size={13} /> {copiedLink ? 'Copied!' : 'Copy'}
+              <Copy size={13} /> <span className="hide-xs">{copiedLink ? 'Copied!' : 'Copy'}</span>
             </button>
             <a
               href={customerStoreUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="btn btn-outline btn-sm"
-              style={{ textDecoration: 'none', flexShrink: 0 }}
+              title="Open customer store"
+              style={{ textDecoration: 'none' }}
             >
-              <ExternalLink size={13} /> Open
+              <ExternalLink size={13} /> <span className="hide-xs">Open</span>
             </a>
-          </div>
-
-          <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
-            <button className="btn btn-gold btn-sm" onClick={openNewProductModal}>
-              <Plus size={15} /> Add Product
-            </button>
-            <button className="btn btn-outline btn-sm" onClick={handleLogout}>
-              <LogOut size={14} /> Logout
+            <button className="btn btn-danger btn-sm" onClick={handleLogout} title="Logout">
+              <LogOut size={14} /> <span className="hide-mobile">Logout</span>
             </button>
           </div>
         </div>
       </header>
 
-      <div className="container">
+      <div className="container has-bottom-nav">
 
       {banner && (
         <div className={`alert ${banner.type === 'error' ? 'alert-error' : 'alert-success'}`}>
@@ -1009,7 +1109,7 @@ export default function AdminPage() {
           <CalendarPlus size={16} /> Book for Customer
         </button>
         <button className={`tab-btn ${activeTab === 'returns' ? 'active' : ''}`} onClick={() => setActiveTab('returns')}>
-          <BellRing size={16} /> Returns &amp; Reminders
+          <BellRing size={16} /> Collect &amp; Delivery
           {activeReturns.totalCount > 0 && (
             <span className="badge badge-red" style={{ marginLeft: 4 }}>{activeReturns.totalCount}</span>
           )}
@@ -1031,45 +1131,146 @@ export default function AdminPage() {
       {/* TAB 1: INVENTORY */}
       {activeTab === 'inventory' && (
         <div>
-          <div className="card" style={{ marginBottom: 16, padding: 12 }}>
-            <div className="inv-filter-bar">
+          <div className="card" style={{ marginBottom: 14, padding: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'nowrap' }}>
               <input
-                placeholder="Search #code, name, type, color, storage..."
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  padding: '8px 12px',
+                  borderRadius: 10,
+                  border: '1px solid var(--border)',
+                  fontSize: '0.86rem'
+                }}
+                placeholder="Search #code, name, type, color..."
                 value={invSearch}
                 onChange={(e) => setInvSearch(e.target.value)}
               />
-              <select value={invCategory} onChange={(e) => setInvCategory(e.target.value)}>
-                <option value="All">All Categories</option>
-                <option value="Dress">Dress</option>
-                <option value="Jewelry">Jewelry</option>
-              </select>
-              <select value={invColor} onChange={(e) => setInvColor(e.target.value)}>
-                {invColorOptions.map((c) => (
-                  <option key={c} value={c}>{c === 'All' ? 'All Colors' : c}</option>
-                ))}
-              </select>
-              <select value={invType} onChange={(e) => setInvType(e.target.value)}>
-                {invTypeOptions.map((t) => (
-                  <option key={t} value={t}>{t === 'All' ? 'All Types' : t}</option>
-                ))}
-              </select>
-              <select value={invStatus} onChange={(e) => setInvStatus(e.target.value)}>
-                <option value="All">All Status</option>
-                <option value="Available">Available</option>
-                <option value="Unavailable">Unavailable</option>
-              </select>
+              <button
+                type="button"
+                title="Filter inventory"
+                aria-label="Filter inventory"
+                className={`btn btn-sm ${
+                  invFiltersOpen || invCategory !== 'All' || invColor !== 'All' || invType !== 'All' || invStatus !== 'All'
+                    ? 'btn-primary'
+                    : 'btn-outline'
+                }`}
+                style={{ flexShrink: 0, padding: '8px 10px' }}
+                onClick={() => setInvFiltersOpen((o) => !o)}
+              >
+                <SlidersHorizontal size={16} />
+                {[invCategory, invColor, invType, invStatus].filter((v) => v !== 'All').length > 0 && (
+                  <span
+                    style={{
+                      background: 'var(--gold)',
+                      color: '#fff',
+                      borderRadius: 999,
+                      padding: '0 5px',
+                      fontSize: '0.68rem'
+                    }}
+                  >
+                    {[invCategory, invColor, invType, invStatus].filter((v) => v !== 'All').length}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                title="Add product"
+                aria-label="Add product"
+                className="btn btn-gold btn-sm show-mobile-only"
+                style={{ flexShrink: 0, padding: '8px 10px' }}
+                onClick={openNewProductModal}
+              >
+                <Plus size={16} />
+              </button>
             </div>
+
+            {invFiltersOpen && (
+              <div className="inv-filter-drawer">
+                {showInvCategoryFilter && (
+                  <select value={invCategory} onChange={(e) => setInvCategory(e.target.value)}>
+                    <option value="All">All Categories</option>
+                    <option value="Dress">Dress</option>
+                    <option value="Jewelry">Jewelry</option>
+                  </select>
+                )}
+                <select value={invColor} onChange={(e) => setInvColor(e.target.value)}>
+                  {invColorOptions.map((c) => (
+                    <option key={c} value={c}>{c === 'All' ? 'All Colors' : c}</option>
+                  ))}
+                </select>
+                <select value={invType} onChange={(e) => setInvType(e.target.value)}>
+                  {invTypeOptions.map((t) => (
+                    <option key={t} value={t}>{t === 'All' ? 'All Types' : t}</option>
+                  ))}
+                </select>
+                <select value={invStatus} onChange={(e) => setInvStatus(e.target.value)}>
+                  <option value="All">All Status</option>
+                  <option value="Available">Available</option>
+                  <option value="Rented Out">Rented Out</option>
+                  <option value="Overdue">Overdue</option>
+                  <option value="Unavailable">Unavailable</option>
+                </select>
+                {(invCategory !== 'All' || invColor !== 'All' || invType !== 'All' || invStatus !== 'All') && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => {
+                      setInvCategory('All');
+                      setInvColor('All');
+                      setInvType('All');
+                      setInvStatus('All');
+                    }}
+                  >
+                    Clear Filters
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {loading ? (
-            <p style={{ color: 'var(--ink-muted)' }}>Loading inventory...</p>
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
+                <span className="badge badge-gold" style={{ padding: '5px 12px', fontSize: '0.76rem' }}>
+                  Loading store inventory...
+                </span>
+              </div>
+              <div className="product-grid">
+                {[1, 2, 3, 4].map((n) => (
+                  <div className="product-card" key={n} aria-hidden="true">
+                    <div className="skeleton" style={{ width: '100%', aspectRatio: '1 / 1', borderRadius: 0 }} />
+                    <div className="product-body" style={{ gap: 8 }}>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <div className="skeleton" style={{ width: 42, height: 16, borderRadius: 999 }} />
+                        <div className="skeleton" style={{ width: 72, height: 16, borderRadius: 999 }} />
+                      </div>
+                      <div className="skeleton" style={{ width: '75%', height: 16 }} />
+                      <div className="skeleton" style={{ width: '50%', height: 14 }} />
+                      <div style={{ display: 'flex', gap: 5, marginTop: 4 }}>
+                        <div className="skeleton" style={{ flex: 1, height: 26, borderRadius: 8 }} />
+                        <div className="skeleton" style={{ width: 28, height: 26, borderRadius: 8 }} />
+                        <div className="skeleton" style={{ width: 28, height: 26, borderRadius: 8 }} />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           ) : filteredProducts.length === 0 ? (
             <div className="card" style={{ textAlign: 'center', padding: 36 }}>
               <p style={{ color: 'var(--ink-muted)', marginTop: 0 }}>No products found. Click <strong>Add Product</strong> to get started.</p>
             </div>
           ) : (
             <div className="product-grid">
-              {filteredProducts.map((p) => (
+              {filteredProducts.map((p) => {
+                const live = productLiveStatusMap[p.id];
+                const statusBadge = !p.isAvailable
+                  ? { label: 'Unavailable', cls: 'badge-red' }
+                  : live
+                    ? { label: live.label, cls: live.badge }
+                    : { label: 'Available', cls: 'badge-green' };
+                return (
                 <div className="product-card" key={p.id}>
                   <div
                     className="product-img-wrap"
@@ -1078,8 +1279,8 @@ export default function AdminPage() {
                     onClick={() => setViewingProduct(p)}
                   >
                     <div className="product-badges">
-                      <span className={`badge ${p.isAvailable ? 'badge-green' : 'badge-red'}`}>
-                        {p.isAvailable ? 'Available' : 'Unavailable'}
+                      <span className={`badge ${statusBadge.cls}`}>
+                        {statusBadge.label}
                       </span>
                       <span className={`badge ${p.priceVisible ? 'badge-gold' : 'badge-neutral'}`}>
                         {p.priceVisible ? <Eye size={12} /> : <EyeOff size={12} />}
@@ -1094,9 +1295,11 @@ export default function AdminPage() {
                   </div>
                   <div className="product-body">
                     <div className="product-meta">
-                      <span className="badge badge-gold">#{p.itemCode}</span>
-                      <span className="badge badge-neutral">{p.type}</span>
-                      <span className="badge badge-neutral">{p.color}</span>
+                      <div className="product-meta-track">
+                        <span className="badge badge-gold">#{p.itemCode}</span>
+                        <span className="badge badge-neutral">{p.type}</span>
+                        <span className="badge badge-neutral">{p.color}</span>
+                      </div>
                     </div>
                     <h3 className="product-title">{p.name}</h3>
                     <div className="product-price">{formatCurrency(p.price)}</div>
@@ -1132,7 +1335,8 @@ export default function AdminPage() {
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -1141,7 +1345,7 @@ export default function AdminPage() {
       {/* TAB 2: BOOK FOR CUSTOMER (CLEAN 2-COLUMN LAYOUT) */}
       {activeTab === 'book' && (
         <form onSubmit={handleCreateBooking}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: 18, alignItems: 'start' }}>
+          <div className="booking-grid">
             {/* Left: Customer, Dates & Product Search Dropdown */}
             <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
               <h2 style={{ margin: 0, fontSize: '1.2rem' }}>New Booking</h2>
@@ -1180,7 +1384,7 @@ export default function AdminPage() {
                     />
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.78rem', color: 'var(--ink-muted)' }}>
-                    <span>{bookingForm.collectionDate} → {bookingForm.returnDate}</span>
+                    <span>Pickup {formatDate(bookingForm.collectionDate)} → Return {formatDate(bookingForm.returnDate)}</span>
                     <button
                       type="button"
                       className="btn btn-outline btn-sm"
@@ -1400,6 +1604,19 @@ export default function AdminPage() {
               </div>
 
               <div className="field">
+                <label>Advance Paid Now (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max={pricingPreview.finalPrice || undefined}
+                  step="1"
+                  placeholder="0 (remaining due at pickup)"
+                  value={bookingForm.advancePaid}
+                  onChange={(e) => setBookingForm((prev) => ({ ...prev, advancePaid: e.target.value }))}
+                />
+              </div>
+
+              <div className="field">
                 <label>Notes (optional)</label>
                 <input
                   placeholder="Alterations, deposit..."
@@ -1409,19 +1626,27 @@ export default function AdminPage() {
               </div>
 
               <div style={{ background: 'var(--gold-soft)', padding: 14, borderRadius: 10, border: '1px solid #ebd5a7', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.86rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem' }}>
                   <span>Subtotal ({bookingItems.length} item{bookingItems.length === 1 ? '' : 's'})</span>
                   <strong>{formatCurrency(pricingPreview.base)}</strong>
                 </div>
                 {pricingPreview.discountAmount > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.86rem', color: 'var(--emerald)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem', color: 'var(--emerald)' }}>
                     <span>Discount</span>
                     <strong>- {formatCurrency(pricingPreview.discountAmount)}</strong>
                   </div>
                 )}
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.1rem', fontWeight: 700, color: 'var(--gold-dark)', borderTop: '1px solid #e2c891', paddingTop: 6 }}>
-                  <span>Final Payable</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '1.05rem', fontWeight: 700, color: 'var(--gold-dark)', borderTop: '1px solid #e2c891', paddingTop: 6 }}>
+                  <span>Total Payable</span>
                   <span>{formatCurrency(pricingPreview.finalPrice)}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem', color: 'var(--emerald)' }}>
+                  <span>Advance Paid Now</span>
+                  <strong>{formatCurrency(pricingPreview.advancePaid)}</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.92rem', fontWeight: 700, color: pricingPreview.balanceDue > 0 ? 'var(--danger)' : 'var(--emerald)' }}>
+                  <span>Balance Due at Pickup</span>
+                  <span>{formatCurrency(pricingPreview.balanceDue)}</span>
                 </div>
               </div>
 
@@ -1437,26 +1662,140 @@ export default function AdminPage() {
                 }
               >
                 <CalendarCheck size={16} />{' '}
-                {submittingBooking ? 'Confirming...' : `Confirm Booking (${bookingItems.length}) & Invoice`}
+                {submittingBooking ? 'Confirming...' : 'Confirm Booking'}
               </button>
             </div>
           </div>
         </form>
       )}
 
-      {/* TAB 3: RETURNS & WHATSAPP REMINDERS */}
+      {/* TAB 3: COLLECT & DELIVERY (3-SEGMENT TOP SWITCHER) */}
       {activeTab === 'returns' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          {/* Overdue Returns */}
-          <div className="card" style={{ borderColor: activeReturns.overdue.length ? '#fecdca' : undefined }}>
-            <h2 style={{ marginTop: 0, color: 'var(--danger)', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <AlertTriangle size={20} /> Crossed Return Date / Overdue ({activeReturns.overdue.length})
-            </h2>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {/* 3-Tab Top Switcher */}
+          <div
+            className="card"
+            style={{
+              padding: 6,
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, 1fr)',
+              gap: 6
+            }}
+          >
+            <button
+              type="button"
+              className={`btn btn-sm ${returnsSubTab === 'pickup' ? 'btn-primary' : 'btn-outline'}`}
+              style={{ width: '100%', padding: '8px 6px', fontSize: '0.78rem' }}
+              onClick={() => setReturnsSubTab('pickup')}
+            >
+              Delivery ({activeReturns.pendingPickups.length})
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${returnsSubTab === 'today' ? 'btn-primary' : 'btn-outline'}`}
+              style={{ width: '100%', padding: '8px 6px', fontSize: '0.78rem' }}
+              onClick={() => setReturnsSubTab('today')}
+            >
+              Today ({activeReturns.dueToday.length})
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${returnsSubTab === 'overdue' ? 'btn-danger' : 'btn-outline'}`}
+              style={{
+                width: '100%',
+                padding: '8px 6px',
+                fontSize: '0.78rem',
+                ...(returnsSubTab === 'overdue' ? { background: 'var(--danger)', color: '#fff', borderColor: 'var(--danger)' } : {})
+              }}
+              onClick={() => setReturnsSubTab('overdue')}
+            >
+              Overdue ({activeReturns.overdue.length})
+            </button>
+          </div>
+
+          {/* 1. Delivery / Ready for Pickup */}
+          {returnsSubTab === 'pickup' && (
+          <div className="card" style={{ padding: 14 }}>
+            <h3 style={{ margin: '0 0 10px', fontSize: '1.02rem', display: 'flex', alignItems: 'center', gap: 7 }}>
+              <Package size={17} color="var(--gold)" /> Ready for Delivery ({activeReturns.pendingPickups.length})
+            </h3>
+            {activeReturns.pendingPickups.length === 0 ? (
+              <p style={{ color: 'var(--ink-muted)', marginBottom: 0 }}>No pending pickups scheduled for today.</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="responsive-table">
+                  <thead>
+                    <tr>
+                      <th>Customer</th>
+                      <th>Items</th>
+                      <th>Pickup Date</th>
+                      <th>Payment</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeReturns.pendingPickups.map((bill) => (
+                      <tr key={bill.key}>
+                        <td data-label="Customer">
+                          <div>
+                            <strong>{bill.customerName}</strong>
+                            <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>{bill.customerPhone || 'No phone'}</div>
+                          </div>
+                        </td>
+                        <td data-label="Items">
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {bill.items.map((it) => (
+                              <div key={it.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <img
+                                  src={resolveImageUrl(it.productImageUrl)}
+                                  alt={it.productName}
+                                  style={{ width: 30, height: 30, borderRadius: 6, objectFit: 'cover', flexShrink: 0, background: 'var(--surface-soft)' }}
+                                />
+                                <strong>{it.productName}</strong>
+                              </div>
+                            ))}
+                          </div>
+                        </td>
+                        <td data-label="Pickup Date"><strong>{formatDate(bill.collectionDate)}</strong></td>
+                        <td data-label="Balance Due">
+                          <div>
+                            <div style={{ fontSize: '0.74rem', color: 'var(--emerald)' }}>Paid: {formatCurrency(bill.totalAdvance)}</div>
+                            {bill.totalBalance > 0 ? (
+                              <strong style={{ color: 'var(--danger)' }}>Due: {formatCurrency(bill.totalBalance)}</strong>
+                            ) : (
+                              <span className="badge badge-green">Paid in Full</span>
+                            )}
+                          </div>
+                        </td>
+                        <td data-label="">
+                          <button
+                            className="btn btn-gold btn-sm"
+                            style={{ width: '100%' }}
+                            onClick={() => setPickupBillModal(bill)}
+                          >
+                            Pickup
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+          )}
+
+          {/* 2. Overdue Returns */}
+          {returnsSubTab === 'overdue' && (
+          <div className="card" style={{ padding: 14, borderColor: activeReturns.overdue.length ? '#fecdca' : undefined }}>
+            <h3 style={{ margin: '0 0 10px', fontSize: '1.02rem', color: 'var(--danger)', display: 'flex', alignItems: 'center', gap: 7 }}>
+              <AlertTriangle size={17} /> Overdue Returns ({activeReturns.overdue.length})
+            </h3>
             {activeReturns.overdue.length === 0 ? (
               <p style={{ color: 'var(--ink-muted)', marginBottom: 0 }}>No overdue returns.</p>
             ) : (
               <div className="table-wrap">
-                <table>
+                <table className="responsive-table">
                   <thead>
                     <tr>
                       <th>Customer</th>
@@ -1471,38 +1810,40 @@ export default function AdminPage() {
                       const lateDays = daysBetween(bill.returnDate, today);
                       return (
                         <tr key={bill.key}>
-                          <td>
-                            <strong>{bill.customerName}</strong>
-                            <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>{bill.customerPhone || 'No phone'}</div>
+                          <td data-label="Customer">
+                            <div>
+                              <strong>{bill.customerName}</strong>
+                              <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>{bill.customerPhone || 'No phone'}</div>
+                            </div>
                           </td>
-                          <td>
+                          <td data-label="Items">
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                               {bill.items.map((it) => (
                                 <div key={it.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                   <img
                                     src={resolveImageUrl(it.productImageUrl)}
                                     alt={it.productName}
-                                    style={{ width: 32, height: 32, borderRadius: 6, objectFit: 'cover', flexShrink: 0, background: 'var(--surface-soft)' }}
+                                    style={{ width: 30, height: 30, borderRadius: 6, objectFit: 'cover', flexShrink: 0, background: 'var(--surface-soft)' }}
                                   />
                                   <strong>{it.productName}</strong>
                                 </div>
                               ))}
                             </div>
                           </td>
-                          <td><strong style={{ color: 'var(--danger)' }}>{bill.returnDate}</strong></td>
-                          <td><span className="badge badge-red">{lateDays} day{lateDays === 1 ? '' : 's'} late</span></td>
-                          <td>
-                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <td data-label="Return Date"><strong style={{ color: 'var(--danger)' }}>{formatDate(bill.returnDate)}</strong></td>
+                          <td data-label="Overdue"><span className="badge badge-red">{lateDays} day{lateDays === 1 ? '' : 's'} late</span></td>
+                          <td data-label="">
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'nowrap', width: '100%' }}>
                               <a
                                 href={buildBillReminderUrl(bill, true)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="btn btn-sm"
-                                style={{ background: '#16a34a', color: '#fff', textDecoration: 'none' }}
+                                style={{ flex: 1, background: '#16a34a', color: '#fff', textDecoration: 'none' }}
                               >
-                                <MessageCircle size={14} /> Send WhatsApp Reminder
+                                <MessageCircle size={14} /> Remind
                               </a>
-                              <button className="btn btn-outline btn-sm" onClick={() => handleBillStatusChange(bill, 'Returned')}>
+                              <button className="btn btn-outline btn-sm" style={{ flex: 1 }} onClick={() => handleBillStatusChange(bill, 'Returned')}>
                                 Mark Returned
                               </button>
                             </div>
@@ -1515,17 +1856,22 @@ export default function AdminPage() {
               </div>
             )}
           </div>
+          )}
 
-          {/* Today's Returns */}
-          <div className="card">
-            <h2 style={{ marginTop: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <BellRing size={20} color="var(--gold)" /> Today&apos;s Returns - {today} ({activeReturns.dueToday.length})
-            </h2>
+          {/* 3. Today's Returns */}
+          {returnsSubTab === 'today' && (
+          <div className="card" style={{ padding: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+              <h3 style={{ margin: 0, fontSize: '1.02rem', display: 'flex', alignItems: 'center', gap: 7 }}>
+                <BellRing size={17} color="var(--gold)" /> Today&apos;s Returns ({activeReturns.dueToday.length})
+              </h3>
+              <span className="badge badge-neutral">{formatDate(today)}</span>
+            </div>
             {activeReturns.dueToday.length === 0 ? (
               <p style={{ color: 'var(--ink-muted)', marginBottom: 0 }}>No items scheduled for return today.</p>
             ) : (
               <div className="table-wrap">
-                <table>
+                <table className="responsive-table">
                   <thead>
                     <tr>
                       <th>Customer</th>
@@ -1538,38 +1884,40 @@ export default function AdminPage() {
                   <tbody>
                     {activeReturns.dueToday.map((bill) => (
                       <tr key={bill.key}>
-                        <td>
-                          <strong>{bill.customerName}</strong>
-                          <div style={{ fontSize: '0.78rem', color: 'var(--ink-muted)' }}>{bill.customerPhone || 'No phone'}</div>
+                        <td data-label="Customer">
+                          <div>
+                            <strong>{bill.customerName}</strong>
+                            <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>{bill.customerPhone || 'No phone'}</div>
+                          </div>
                         </td>
-                        <td>
+                        <td data-label="Items">
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                             {bill.items.map((it) => (
                               <div key={it.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                                 <img
                                   src={resolveImageUrl(it.productImageUrl)}
                                   alt={it.productName}
-                                  style={{ width: 32, height: 32, borderRadius: 6, objectFit: 'cover', flexShrink: 0, background: 'var(--surface-soft)' }}
+                                  style={{ width: 30, height: 30, borderRadius: 6, objectFit: 'cover', flexShrink: 0, background: 'var(--surface-soft)' }}
                                 />
                                 <strong>{it.productName}</strong>
                               </div>
                             ))}
                           </div>
                         </td>
-                        <td>{bill.functionDate}</td>
-                        <td><span className="badge badge-gold">{bill.status}</span></td>
-                        <td>
-                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <td data-label="Function Date">{formatDate(bill.functionDate)}</td>
+                        <td data-label="Status"><span className="badge badge-gold">{bill.status}</span></td>
+                        <td data-label="">
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'nowrap', width: '100%' }}>
                             <a
                               href={buildBillReminderUrl(bill, false)}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="btn btn-sm"
-                              style={{ background: '#16a34a', color: '#fff', textDecoration: 'none' }}
+                              style={{ flex: 1, background: '#16a34a', color: '#fff', textDecoration: 'none' }}
                             >
-                              <MessageCircle size={14} /> Send WhatsApp Reminder
+                              <MessageCircle size={14} /> Remind
                             </a>
-                            <button className="btn btn-outline btn-sm" onClick={() => handleBillStatusChange(bill, 'Returned')}>
+                            <button className="btn btn-outline btn-sm" style={{ flex: 1 }} onClick={() => handleBillStatusChange(bill, 'Returned')}>
                               Mark Returned
                             </button>
                           </div>
@@ -1581,48 +1929,48 @@ export default function AdminPage() {
               </div>
             )}
           </div>
+          )}
         </div>
       )}
 
       {/* TAB 4: BOOKING HISTORY */}
       {activeTab === 'history' && (
-        <div className="card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
-            <h2 style={{ margin: 0 }}>Booking History</h2>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+        <div className="card" style={{ padding: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>Booking History</h2>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'nowrap', flex: '1 1 240px', maxWidth: 420 }}>
               <input
-                style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border)' }}
+                style={{ flex: 1, minWidth: 0, padding: '7px 10px', borderRadius: 9, border: '1px solid var(--border)', fontSize: '0.82rem' }}
                 placeholder="Search customer or product..."
                 value={historySearch}
                 onChange={(e) => setHistorySearch(e.target.value)}
               />
               <select
-                style={{ padding: '8px 12px', borderRadius: 10, border: '1px solid var(--border)' }}
+                style={{ padding: '7px 8px', borderRadius: 9, border: '1px solid var(--border)', fontSize: '0.8rem', flexShrink: 0 }}
                 value={historyStatus}
                 onChange={(e) => setHistoryStatus(e.target.value)}
               >
-                <option value="All">All Statuses</option>
-                <option value="Confirmed">Confirmed</option>
-                <option value="Collected">Collected</option>
+                <option value="All">All</option>
+                <option value="Booked">Booked</option>
+                <option value="Picked Up">Picked Up</option>
                 <option value="Returned">Returned</option>
                 <option value="Cancelled">Cancelled</option>
               </select>
             </div>
           </div>
 
-          {filteredBookings.length === 0 ? (
+          {filteredBills.length === 0 ? (
             <p style={{ color: 'var(--ink-muted)' }}>No bookings recorded yet.</p>
           ) : (
             <div className="table-wrap">
-              <table>
+              <table className="responsive-table">
                 <thead>
                   <tr>
-                    <th>ID</th>
-                    <th>Product &amp; Storage</th>
-                    <th>Customer</th>
+                    <th>Bill &amp; Customer</th>
+                    <th>Items &amp; Storage</th>
                     <th>Function Date</th>
-                    <th>Collection → Return</th>
-                    <th>Pricing</th>
+                    <th>Pickup → Return</th>
+                    <th>Payment</th>
                     <th>Status</th>
                     <th>Actions</th>
                   </tr>
@@ -1630,19 +1978,25 @@ export default function AdminPage() {
                 <tbody>
                   {filteredBills.map((bill) => (
                     <tr key={bill.key}>
-                      <td>#{bill.id}</td>
-                      <td>
+                      <td data-label={`#${bill.id}`}>
+                        <div>
+                          <span className="badge badge-gold hide-mobile" style={{ marginRight: 6 }}>#{bill.id}</span>
+                          <strong>{bill.customerName}</strong>
+                          <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>{bill.customerPhone || '-'}</div>
+                        </div>
+                      </td>
+                      <td data-label="Items">
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                           {bill.items.map((it) => (
                             <div key={it.id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                               <img
                                 src={resolveImageUrl(it.productImageUrl)}
                                 alt={it.productName}
-                                style={{ width: 32, height: 32, borderRadius: 6, objectFit: 'cover', flexShrink: 0, background: 'var(--surface-soft)' }}
+                                style={{ width: 30, height: 30, borderRadius: 6, objectFit: 'cover', flexShrink: 0, background: 'var(--surface-soft)' }}
                               />
-                              <div>
+                              <div style={{ textAlign: 'left' }}>
                                 <strong>{it.productName}</strong>
-                                <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                                <div style={{ fontSize: '0.72rem', color: 'var(--ink-muted)' }}>
                                   {it.productType} · {it.productStorageLocation || 'Unassigned'}
                                 </div>
                               </div>
@@ -1650,38 +2004,55 @@ export default function AdminPage() {
                           ))}
                         </div>
                       </td>
-                      <td>
-                        <strong>{bill.customerName}</strong>
-                        <div style={{ fontSize: '0.76rem', color: 'var(--ink-muted)' }}>{bill.customerPhone || '-'}</div>
+                      <td data-label="Function Date"><strong>{formatDate(bill.functionDate)}</strong></td>
+                      <td data-label="Pickup → Return" style={{ whiteSpace: 'nowrap', fontSize: '0.76rem' }}>
+                        {formatDate(bill.collectionDate)} → {formatDate(bill.returnDate)}
                       </td>
-                      <td><strong>{bill.functionDate}</strong></td>
-                      <td>{bill.collectionDate} → {bill.returnDate}</td>
-                      <td>
-                        <div><strong>{formatCurrency(bill.totalFinal)}</strong></div>
-                        {bill.totalDiscount > 0 && (
-                          <div style={{ fontSize: '0.74rem', color: 'var(--emerald)' }}>
-                            Base {formatCurrency(bill.totalBase)} (-{formatCurrency(bill.totalDiscount)})
+                      <td data-label="Payment">
+                        <div>
+                          <strong>{formatCurrency(bill.totalFinal)}</strong>
+                          <div style={{ fontSize: '0.72rem', color: 'var(--emerald)' }}>
+                            Paid: {formatCurrency(bill.totalAdvance)}
                           </div>
-                        )}
+                          {bill.totalBalance > 0 ? (
+                            <div style={{ fontSize: '0.72rem', color: 'var(--danger)', fontWeight: 700 }}>
+                              Due: {formatCurrency(bill.totalBalance)}
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: '0.7rem', color: 'var(--emerald)', fontWeight: 600 }}>Paid in Full</div>
+                          )}
+                        </div>
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <select
-                          value={bill.status}
-                          onChange={(e) => handleBillStatusChange(bill, e.target.value)}
-                          style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid var(--border)', fontWeight: 600 }}
+                          value={bill.status === 'Confirmed' ? 'Booked' : bill.status === 'Collected' ? 'Picked Up' : bill.status}
+                          onChange={(e) => {
+                            const next = e.target.value;
+                            handleBillStatusChange(bill, next, next === 'Picked Up' ? { collectRemaining: true } : {});
+                          }}
+                          style={{ padding: '5px 8px', borderRadius: 8, border: '1px solid var(--border)', fontWeight: 600, fontSize: '0.8rem' }}
                         >
-                          <option value="Confirmed">Confirmed</option>
-                          <option value="Collected">Collected</option>
+                          <option value="Booked">Booked</option>
+                          <option value="Picked Up">Picked Up</option>
                           <option value="Returned">Returned</option>
                           <option value="Cancelled">Cancelled</option>
                         </select>
                       </td>
-                      <td>
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <button className="btn btn-outline btn-sm" onClick={() => setInvoiceBooking(bill.items)}>
+                      <td data-label="">
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'nowrap', width: '100%' }}>
+                          {(bill.status === 'Booked' || bill.status === 'Confirmed') && (
+                            <button
+                              className="btn btn-gold btn-sm"
+                              style={{ flex: 1 }}
+                              onClick={() => setPickupBillModal(bill)}
+                            >
+                              Pickup
+                            </button>
+                          )}
+                          <button className="btn btn-outline btn-sm" style={{ flex: 1 }} onClick={() => setInvoiceBooking(bill.items)}>
                             <FileText size={14} /> Invoice
                           </button>
-                          <button className="btn btn-danger btn-sm" onClick={() => handleDeleteBill(bill)}>
+                          <button className="btn btn-danger btn-sm" style={{ flexShrink: 0 }} onClick={() => handleDeleteBill(bill)}>
                             <Trash2 size={14} />
                           </button>
                         </div>
@@ -1738,7 +2109,7 @@ export default function AdminPage() {
 
           {availResult && (
             <div className="table-wrap">
-              <table>
+              <table className="responsive-table">
                 <thead>
                   <tr>
                     <th>Product</th>
@@ -1752,24 +2123,29 @@ export default function AdminPage() {
                 <tbody>
                   {availResult.items.map((item) => (
                     <tr key={item.id}>
-                      <td><span className="badge badge-gold" style={{ marginRight: 6 }}>#{item.itemCode}</span><strong>{item.name}</strong></td>
-                      <td>{item.type} · {item.color}</td>
-                      <td>{item.storageLocation || '-'}</td>
-                      <td>{formatCurrency(item.price)}</td>
-                      <td>
+                      <td data-label="Product">
+                        <div>
+                          <span className="badge badge-gold" style={{ marginRight: 6 }}>#{item.itemCode}</span>
+                          <strong>{item.name}</strong>
+                        </div>
+                      </td>
+                      <td data-label="Type">{item.type} · {item.color}</td>
+                      <td data-label="Storage">{item.storageLocation || '-'}</td>
+                      <td data-label="Price"><strong>{formatCurrency(item.price)}</strong></td>
+                      <td data-label="Status">
                         {item.availableForDates ? (
                           <span className="badge badge-green">Available</span>
                         ) : item.conflictingBooking ? (
-                          <span className="badge badge-red">
+                          <span className="badge badge-red" style={{ whiteSpace: 'normal', textAlign: 'right' }}>
                             Booked ({item.conflictingBooking.collectionDate} → {item.conflictingBooking.returnDate} · {item.conflictingBooking.customerName})
                           </span>
                         ) : (
-                          <span className="badge badge-neutral">Disabled in Inventory</span>
+                          <span className="badge badge-neutral">Disabled</span>
                         )}
                       </td>
-                      <td>
+                      <td data-label="">
                         {item.availableForDates && (
-                          <button className="btn btn-gold btn-sm" onClick={() => startBookingForProduct(item)}>
+                          <button className="btn btn-gold btn-sm" style={{ width: '100%' }} onClick={() => startBookingForProduct(item)}>
                             Book Now
                           </button>
                         )}
@@ -1789,7 +2165,10 @@ export default function AdminPage() {
       {/* TAB 7: STORE & INVOICE SETTINGS */}
       {activeTab === 'settings' && (
         <div className="card" style={{ maxWidth: 680 }}>
-          <h2 style={{ marginTop: 0 }}>Store &amp; Invoice Details</h2>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
+            <h2 style={{ margin: 0 }}>Store &amp; Invoice Details</h2>
+            <span className="badge badge-gold">Store ID: {store.storeLoginId.toUpperCase()}</span>
+          </div>
           <form onSubmit={handleSaveSettings} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div className="field">
               <label>Store Name *</label>
@@ -2105,6 +2484,190 @@ export default function AdminPage() {
         />
       )}
 
+      {/* PICKUP & HANDOVER MODAL (SHOWS STORAGE LOCATION + DELIVER BUTTON) */}
+      {pickupBillModal && (
+        <div className="modal-backdrop" onClick={() => setPickupBillModal(null)}>
+          <div className="modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2 style={{ fontSize: '1.06rem' }}>Pickup &amp; Handover - #{pickupBillModal.id}</h2>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setPickupBillModal(null)}>
+                Close
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.84rem' }}>
+                <div>
+                  <strong>{pickupBillModal.customerName}</strong>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>{pickupBillModal.customerPhone || '-'}</div>
+                </div>
+                <div style={{ textAlign: 'right', fontSize: '0.76rem', color: 'var(--ink-muted)' }}>
+                  Function: <strong>{formatDate(pickupBillModal.functionDate)}</strong>
+                </div>
+              </div>
+
+              {/* Items with Storage Locations */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ fontSize: '0.74rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--ink-muted)' }}>
+                  Fetch Items from Storage ({pickupBillModal.items.length})
+                </div>
+                {pickupBillModal.items.map((it) => {
+                  const prod = products.find((p) => p.id === it.productId);
+                  const loc = prod?.storageLocation || it.productStorageLocation || 'Unassigned';
+                  return (
+                    <div
+                      key={it.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 10,
+                        padding: '8px 10px',
+                        borderRadius: 10,
+                        background: 'var(--surface-soft)',
+                        border: '1px solid var(--border)'
+                      }}
+                    >
+                      <img
+                        src={resolveImageUrl(it.productImageUrl)}
+                        alt={it.productName}
+                        style={{ width: 40, height: 40, borderRadius: 7, objectFit: 'cover', flexShrink: 0 }}
+                      />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>{it.productName}</div>
+                        <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                          {it.productType} · {it.productColor}
+                        </div>
+                      </div>
+                      <span className="badge badge-gold" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <MapPin size={12} /> {loc}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Payment Summary */}
+              <div
+                style={{
+                  background: 'var(--gold-soft)',
+                  border: '1px solid #e7d1a3',
+                  borderRadius: 10,
+                  padding: '10px 12px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  fontSize: '0.86rem'
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)' }}>
+                    Total: {formatCurrency(pickupBillModal.totalFinal)} · Paid: {formatCurrency(pickupBillModal.totalAdvance)}
+                  </div>
+                  <strong style={{ color: pickupBillModal.totalBalance > 0 ? 'var(--danger)' : 'var(--emerald)' }}>
+                    {pickupBillModal.totalBalance > 0
+                      ? `Collect Balance: ${formatCurrency(pickupBillModal.totalBalance)}`
+                      : 'Paid in Full'}
+                  </strong>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <button type="button" className="btn btn-outline" onClick={() => setPickupBillModal(null)}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-gold"
+                  disabled={savingPickup}
+                  onClick={handleConfirmDeliverPickup}
+                >
+                  {savingPickup
+                    ? 'Delivering...'
+                    : pickupBillModal.totalBalance > 0
+                      ? `Deliver & Collect ${formatCurrency(pickupBillModal.totalBalance)}`
+                      : 'Deliver Items'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* RETURN STORAGE LOCATION MODAL */}
+      {returnBillModal && (
+        <div className="modal-backdrop" onClick={() => setReturnBillModal(null)}>
+          <div className="modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2 style={{ fontSize: '1.08rem' }}>Confirm Return &amp; Storage</h2>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setReturnBillModal(null)}>
+                Close
+              </button>
+            </div>
+            <div className="modal-body">
+              <form onSubmit={handleConfirmReturnWithStorage} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ fontSize: '0.82rem', color: 'var(--ink-muted)' }}>
+                  Enter or confirm the new storage location for each returned item from <strong>{returnBillModal.bill.customerName}</strong>:
+                </div>
+
+                {returnBillModal.bill.items.map((it) => (
+                  <div
+                    key={it.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 10,
+                      padding: '8px 10px',
+                      borderRadius: 10,
+                      background: 'var(--surface-soft)',
+                      border: '1px solid var(--border)'
+                    }}
+                  >
+                    <img
+                      src={resolveImageUrl(it.productImageUrl)}
+                      alt={it.productName}
+                      style={{ width: 38, height: 38, borderRadius: 7, objectFit: 'cover', flexShrink: 0 }}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: '0.84rem', marginBottom: 4 }}>{it.productName}</div>
+                      <input
+                        required
+                        placeholder="e.g. Rack B - 04 / Vault A"
+                        style={{
+                          width: '100%',
+                          padding: '6px 9px',
+                          borderRadius: 8,
+                          border: '1px solid var(--border)',
+                          background: '#fff',
+                          fontSize: '0.82rem'
+                        }}
+                        value={returnBillModal.storageByProductId[it.productId] || ''}
+                        onChange={(e) =>
+                          setReturnBillModal((prev) => ({
+                            ...prev,
+                            storageByProductId: {
+                              ...prev.storageByProductId,
+                              [it.productId]: e.target.value
+                            }
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+                ))}
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+                  <button type="button" className="btn btn-outline" onClick={() => setReturnBillModal(null)}>
+                    Cancel
+                  </button>
+                  <button type="submit" className="btn btn-gold" disabled={savingReturn}>
+                    {savingReturn ? 'Saving...' : 'Confirm Return & Update Storage'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* INVOICE MODAL */}
       {invoiceBooking && (
         <InvoiceModal
@@ -2128,6 +2691,111 @@ export default function AdminPage() {
         />
       )}
       </div>
+
+      {/* Mobile "More" Quick Menu Sheet */}
+      {mobileMoreOpen && (
+        <>
+          <div
+            style={{ position: 'fixed', inset: 0, zIndex: 54, background: 'rgba(20,16,14,0.35)' }}
+            onClick={() => setMobileMoreOpen(false)}
+          />
+          <div className="mobile-more-sheet">
+            <button
+              type="button"
+              className={`mobile-more-item ${activeTab === 'availability' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab('availability');
+                setMobileMoreOpen(false);
+              }}
+            >
+              <CalendarCheck size={18} /> Availability Check
+            </button>
+            <button
+              type="button"
+              className={`mobile-more-item ${activeTab === 'analytics' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab('analytics');
+                setMobileMoreOpen(false);
+              }}
+            >
+              <BarChart3 size={18} /> Sales Analysis
+            </button>
+            <button
+              type="button"
+              className={`mobile-more-item ${activeTab === 'settings' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab('settings');
+                setMobileMoreOpen(false);
+              }}
+            >
+              <Settings size={18} /> Store &amp; Invoice Settings
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+        <button
+          type="button"
+          className={`mobile-nav-btn ${activeTab === 'inventory' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveTab('inventory');
+            setMobileMoreOpen(false);
+          }}
+        >
+          <Package size={19} />
+          <span>Inventory</span>
+        </button>
+
+        <button
+          type="button"
+          className={`mobile-nav-btn ${activeTab === 'book' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveTab('book');
+            setMobileMoreOpen(false);
+          }}
+        >
+          <CalendarPlus size={19} />
+          <span>Book</span>
+        </button>
+
+        <button
+          type="button"
+          className={`mobile-nav-btn ${activeTab === 'returns' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveTab('returns');
+            setMobileMoreOpen(false);
+          }}
+        >
+          <BellRing size={19} />
+          <span>Deliver</span>
+          {activeReturns.totalCount > 0 && (
+            <span className="mobile-nav-badge">{activeReturns.totalCount}</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          className={`mobile-nav-btn ${activeTab === 'history' ? 'active' : ''}`}
+          onClick={() => {
+            setActiveTab('history');
+            setMobileMoreOpen(false);
+          }}
+        >
+          <History size={19} />
+          <span>History</span>
+        </button>
+
+        <button
+          type="button"
+          className={`mobile-nav-btn ${['availability', 'analytics', 'settings'].includes(activeTab) || mobileMoreOpen ? 'active' : ''}`}
+          onClick={() => setMobileMoreOpen((o) => !o)}
+        >
+          <BarChart3 size={19} />
+          <span>More</span>
+        </button>
+      </nav>
     </div>
   );
 }

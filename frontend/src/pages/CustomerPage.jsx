@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { Calendar, Sparkles, Search, CheckCircle2, Tag, MapPin, Phone } from 'lucide-react';
-import { addDays, todayStr, formatCurrency, resolveImageUrl, fetchProducts, fetchStoreByHash } from '../api.js';
+import { Calendar, Sparkles, Search, CheckCircle2, Tag, MapPin, Phone, SlidersHorizontal } from 'lucide-react';
+import { addDays, todayStr, formatDate, formatCurrency, resolveImageUrl, fetchProducts, fetchStoreByHash } from '../api.js';
 import ProductDetailModal from '../components/ProductDetailModal.jsx';
 import VirtualTryOnModal from '../components/VirtualTryOnModal.jsx';
 
@@ -10,7 +10,10 @@ export default function CustomerPage() {
   const [store, setStore] = useState(null);
   const [storeError, setStoreError] = useState('');
 
+  const [dateMode, setDateMode] = useState('single'); // 'single' | 'range'
   const [requiredDate, setRequiredDate] = useState(addDays(todayStr(), 3));
+  const [rangeStart, setRangeStart] = useState(addDays(todayStr(), 2));
+  const [rangeEnd, setRangeEnd] = useState(addDays(todayStr(), 4));
   const [products, setProducts] = useState([]);
   const [windowInfo, setWindowInfo] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -20,6 +23,7 @@ export default function CustomerPage() {
   const [colorFilter, setColorFilter] = useState('All');
   const [typeFilter, setTypeFilter] = useState('All');
   const [search, setSearch] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [viewingProduct, setViewingProduct] = useState(null);
   const [showTryOn, setShowTryOn] = useState(false);
 
@@ -40,16 +44,19 @@ export default function CustomerPage() {
   }, [storeHash]);
 
   useEffect(() => {
-    if (!storeHash || !requiredDate) return;
+    if (!storeHash) return;
+    if (dateMode === 'single' && !requiredDate) return;
+    if (dateMode === 'range' && (!rangeStart || !rangeEnd || rangeStart > rangeEnd)) return;
+
     let cancelled = false;
     setLoading(true);
     setError('');
-    fetchProducts({
-      storeHash,
-      date: requiredDate,
-      customerView: 'true',
-      availableOnly: 'true'
-    })
+    const params =
+      dateMode === 'single'
+        ? { storeHash, date: requiredDate, customerView: 'true', availableOnly: 'true' }
+        : { storeHash, startDate: rangeStart, endDate: rangeEnd, customerView: 'true', availableOnly: 'true' };
+
+    fetchProducts(params)
       .then((res) => {
         if (!cancelled) {
           setProducts(res.items || []);
@@ -66,7 +73,11 @@ export default function CustomerPage() {
     return () => {
       cancelled = true;
     };
-  }, [storeHash, requiredDate]);
+  }, [storeHash, dateMode, requiredDate, rangeStart, rangeEnd]);
+
+  const hasDress = useMemo(() => products.some((p) => p.category === 'Dress'), [products]);
+  const hasJewelry = useMemo(() => products.some((p) => p.category === 'Jewelry'), [products]);
+  const showCategoryFilter = hasDress && hasJewelry;
 
   const colorOptions = useMemo(() => {
     const set = new Set(products.map((p) => p.color).filter(Boolean));
@@ -143,131 +154,281 @@ export default function CustomerPage() {
       )}
 
       <div className="container">
-        {/* Required Date & Filters - Single Line on Desktop, Clean Stacked on Mobile */}
-        <div className="date-hero-card">
-          <div className="cf-date-group">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Calendar size={15} color="var(--gold)" />
+        {/* Ultra-Compact Date (Function Date or Range) + Search + Filter Bar */}
+        <div className="card" style={{ marginBottom: 12, padding: '8px 10px' }}>
+          {/* Row 1: Single-Line Segmented Toggle (Day | Range) + Date Input(s) */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap', marginBottom: 6 }}>
+            <div
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                height: 34,
+                background: 'var(--surface-soft)',
+                border: '1px solid var(--border)',
+                borderRadius: 9,
+                padding: 2,
+                flexShrink: 0
+              }}
+            >
+              <button
+                type="button"
+                style={{
+                  height: '100%',
+                  border: 'none',
+                  borderRadius: 7,
+                  padding: '0 9px',
+                  fontSize: '0.74rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                  background: dateMode === 'single' ? 'var(--ink)' : 'transparent',
+                  color: dateMode === 'single' ? '#fff' : 'var(--ink-muted)'
+                }}
+                onClick={() => setDateMode('single')}
+              >
+                Day
+              </button>
+              <button
+                type="button"
+                style={{
+                  height: '100%',
+                  border: 'none',
+                  borderRadius: 7,
+                  padding: '0 9px',
+                  fontSize: '0.74rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  fontFamily: 'inherit',
+                  background: dateMode === 'range' ? 'var(--ink)' : 'transparent',
+                  color: dateMode === 'range' ? '#fff' : 'var(--ink-muted)'
+                }}
+                onClick={() => setDateMode('range')}
+              >
+                Range
+              </button>
+            </div>
+
+            {dateMode === 'single' ? (
               <input
                 type="date"
                 min={todayStr()}
                 aria-label="Required Function Date"
                 title="Required Function Date"
                 style={{
-                  padding: '7px 10px',
+                  flex: 1,
+                  minWidth: 0,
+                  height: 34,
+                  padding: '0 8px',
                   borderRadius: 9,
                   border: '1px solid var(--border)',
-                  fontSize: '0.84rem',
+                  fontSize: '0.8rem',
                   fontFamily: 'inherit',
                   background: 'var(--surface-soft)'
                 }}
                 value={requiredDate}
                 onChange={(e) => setRequiredDate(e.target.value)}
               />
-            </div>
-
-            {windowInfo && (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 5,
-                  fontSize: '0.76rem',
-                  color: 'var(--ink-muted)',
-                  whiteSpace: 'nowrap'
-                }}
-              >
-                <CheckCircle2 size={14} color="var(--emerald)" />
-                <strong style={{ color: 'var(--emerald)' }}>{filteredProducts.length}</strong>
-                <span>({windowInfo.startDate} → {windowInfo.endDate})</span>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: 1, minWidth: 0 }}>
+                <input
+                  type="date"
+                  min={todayStr()}
+                  aria-label="Pickup Date"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    height: 34,
+                    padding: '0 5px',
+                    borderRadius: 9,
+                    border: '1px solid var(--border)',
+                    fontSize: '0.74rem',
+                    fontFamily: 'inherit',
+                    background: 'var(--surface-soft)'
+                  }}
+                  value={rangeStart}
+                  onChange={(e) => setRangeStart(e.target.value)}
+                />
+                <span style={{ fontSize: '0.72rem', color: 'var(--ink-muted)', flexShrink: 0 }}>→</span>
+                <input
+                  type="date"
+                  min={rangeStart || todayStr()}
+                  aria-label="Return Date"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    height: 34,
+                    padding: '0 5px',
+                    borderRadius: 9,
+                    border: '1px solid var(--border)',
+                    fontSize: '0.74rem',
+                    fontFamily: 'inherit',
+                    background: 'var(--surface-soft)'
+                  }}
+                  value={rangeEnd}
+                  onChange={(e) => setRangeEnd(e.target.value)}
+                />
               </div>
             )}
           </div>
 
-          <div className="cf-search">
-            <Search size={14} style={{ position: 'absolute', left: 10, top: 10, color: 'var(--ink-muted)' }} />
-            <input
+          {dateMode === 'single' && windowInfo && (
+            <div
               style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
                 width: '100%',
-                padding: '7px 10px 7px 30px',
-                borderRadius: 9,
-                border: '1px solid var(--border)',
-                fontSize: '0.84rem'
+                fontSize: '0.74rem',
+                fontWeight: 600,
+                color: 'var(--gold-dark)',
+                background: 'var(--gold-soft)',
+                border: '1px solid #e7d1a3',
+                borderRadius: 8,
+                padding: '4px 10px',
+                marginBottom: 6,
+                textAlign: 'center'
               }}
-              placeholder="Search products, color, type..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </div>
+            >
+              <Calendar size={12} color="var(--gold)" />
+              <span>
+                Pickup <strong>{formatDate(windowInfo.startDate)}</strong> → Return <strong>{formatDate(windowInfo.endDate)}</strong>
+              </span>
+            </div>
+          )}
 
-          <div className="cf-filters">
-            <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-              {['All', 'Dress', 'Jewelry'].map((cat) => (
-                <button
-                  key={cat}
-                  className={`btn btn-sm ${category === cat ? 'btn-primary' : 'btn-outline'}`}
-                  style={{ padding: '6px 10px' }}
-                  onClick={() => {
-                    setCategory(cat);
-                    setTypeFilter('All');
-                  }}
-                >
-                  {cat}
-                </button>
-              ))}
+          {/* Row 2: Single-Line Search + Icon-Only Filter Button */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap' }}>
+            <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+              <Search size={13} style={{ position: 'absolute', left: 9, top: 9, color: 'var(--ink-muted)' }} />
+              <input
+                style={{
+                  width: '100%',
+                  padding: '6px 9px 6px 28px',
+                  borderRadius: 9,
+                  border: '1px solid var(--border)',
+                  fontSize: '0.82rem'
+                }}
+                placeholder="Search #code, name, color, type..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
             </div>
 
-            <select
-              style={{
-                padding: '7px 10px',
-                borderRadius: 9,
-                border: '1px solid var(--border)',
-                fontSize: '0.82rem'
-              }}
-              value={colorFilter}
-              onChange={(e) => setColorFilter(e.target.value)}
+            <button
+              type="button"
+              title="Filter products"
+              aria-label="Filter products"
+              className={`btn btn-sm ${
+                filtersOpen || category !== 'All' || colorFilter !== 'All' || typeFilter !== 'All'
+                  ? 'btn-primary'
+                  : 'btn-outline'
+              }`}
+              style={{ flexShrink: 0, padding: '6px 9px' }}
+              onClick={() => setFiltersOpen((o) => !o)}
             >
-              {colorOptions.map((c) => (
-                <option key={c} value={c}>{c === 'All' ? 'All Colors' : c}</option>
-              ))}
-            </select>
-
-            <select
-              style={{
-                padding: '7px 10px',
-                borderRadius: 9,
-                border: '1px solid var(--border)',
-                fontSize: '0.82rem'
-              }}
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
-            >
-              {typeOptions.map((t) => (
-                <option key={t} value={t}>{t === 'All' ? 'All Types' : t}</option>
-              ))}
-            </select>
-
-            {(category !== 'All' || colorFilter !== 'All' || typeFilter !== 'All' || search) && (
-              <button
-                className="btn btn-outline btn-sm"
-                style={{ flexShrink: 0, padding: '6px 10px' }}
-                onClick={() => {
-                  setCategory('All');
-                  setColorFilter('All');
-                  setTypeFilter('All');
-                  setSearch('');
-                }}
-              >
-                Clear
-              </button>
-            )}
+              <SlidersHorizontal size={15} />
+              {[category, colorFilter, typeFilter].filter((v) => v !== 'All').length > 0 && (
+                <span
+                  style={{
+                    background: 'var(--gold)',
+                    color: '#fff',
+                    borderRadius: 999,
+                    padding: '0 5px',
+                    fontSize: '0.66rem'
+                  }}
+                >
+                  {[category, colorFilter, typeFilter].filter((v) => v !== 'All').length}
+                </span>
+              )}
+            </button>
           </div>
+
+          {/* Collapsible Filter Drawer */}
+          {filtersOpen && (
+            <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+              {showCategoryFilter && (
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {['All', 'Dress', 'Jewelry'].map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      className={`btn btn-sm ${category === cat ? 'btn-primary' : 'btn-outline'}`}
+                      style={{ flex: 1, padding: '6px 10px' }}
+                      onClick={() => {
+                        setCategory(cat);
+                        setTypeFilter('All');
+                      }}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="inv-filter-drawer" style={{ marginTop: 0, paddingTop: 0, borderTop: 'none' }}>
+                <select value={colorFilter} onChange={(e) => setColorFilter(e.target.value)}>
+                  {colorOptions.map((c) => (
+                    <option key={c} value={c}>{c === 'All' ? 'All Colors' : c}</option>
+                  ))}
+                </select>
+                <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
+                  {typeOptions.map((t) => (
+                    <option key={t} value={t}>{t === 'All' ? 'All Types' : t}</option>
+                  ))}
+                </select>
+              </div>
+
+              {(category !== 'All' || colorFilter !== 'All' || typeFilter !== 'All' || search) && (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => {
+                    setCategory('All');
+                    setColorFilter('All');
+                    setTypeFilter('All');
+                    setSearch('');
+                  }}
+                >
+                  Clear All Filters
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {error && <div className="alert alert-error">{error}</div>}
 
         {loading ? (
-          <p style={{ color: 'var(--ink-muted)' }}>Checking availability for {requiredDate}...</p>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 12 }}>
+              <span className="badge badge-gold" style={{ padding: '5px 12px', fontSize: '0.76rem' }}>
+                Checking availability for{' '}
+                {dateMode === 'single'
+                  ? formatDate(requiredDate)
+                  : `${formatDate(rangeStart)} → ${formatDate(rangeEnd)}`}
+                ...
+              </span>
+            </div>
+            <div className="product-grid">
+              {[1, 2, 3, 4].map((n) => (
+                <div className="product-card" key={n} aria-hidden="true">
+                  <div className="skeleton" style={{ width: '100%', aspectRatio: '1 / 1', borderRadius: 0 }} />
+                  <div className="product-body" style={{ gap: 8 }}>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <div className="skeleton" style={{ width: 42, height: 16, borderRadius: 999 }} />
+                      <div className="skeleton" style={{ width: 72, height: 16, borderRadius: 999 }} />
+                    </div>
+                    <div className="skeleton" style={{ width: '78%', height: 16 }} />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
+                      <div className="skeleton" style={{ width: 54, height: 18 }} />
+                      <div className="skeleton" style={{ width: 46, height: 24, borderRadius: 8 }} />
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         ) : filteredProducts.length === 0 ? (
           <div className="card" style={{ textAlign: 'center', padding: 40 }}>
             <h3 style={{ marginTop: 0 }}>No available pieces for {requiredDate}</h3>
@@ -292,9 +453,11 @@ export default function CustomerPage() {
 
                 <div className="product-body">
                   <div className="product-meta">
-                    <span className="badge badge-gold">#{p.itemCode}</span>
-                    <span className="badge badge-neutral">{p.type}</span>
-                    <span className="badge badge-neutral">{p.color}</span>
+                    <div className="product-meta-track">
+                      <span className="badge badge-gold">#{p.itemCode}</span>
+                      <span className="badge badge-neutral">{p.type}</span>
+                      <span className="badge badge-neutral">{p.color}</span>
+                    </div>
                   </div>
                   <h3 className="product-title">{p.name}</h3>
 

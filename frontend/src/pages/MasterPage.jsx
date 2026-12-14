@@ -148,7 +148,7 @@ export default function MasterPage() {
         )}
 
         {/* Platform-wide KPI Cards */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14, marginBottom: 20 }}>
+        <div className="kpi-grid" style={{ marginBottom: 20 }}>
           <div className="card" style={{ padding: 18 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--ink-muted)', fontSize: '0.8rem', fontWeight: 600 }}>
               <span>Registered Stores</span>

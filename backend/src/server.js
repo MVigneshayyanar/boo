@@ -143,6 +143,11 @@ function mapBookingRow(row) {
     discountValue: Number(row.discount_value),
     discountAmount: Number(row.discount_amount),
     finalPrice: Number(row.final_price),
+    advancePaid: Number(row.advance_paid || 0),
+    balanceDue:
+      row.balance_due !== undefined && row.balance_due !== null
+        ? Number(row.balance_due)
+        : Math.max(0, Number(row.final_price) - Number(row.advance_paid || 0)),
     status: row.status,
     notes: row.notes || '',
     createdAt: row.created_at,
@@ -788,6 +793,7 @@ app.post('/api/bookings', requireSupabase, async (req, res) => {
       price,
       discountType = 'none',
       discountValue = 0,
+      advancePaid = 0,
       notes = ''
     } = req.body;
 
@@ -850,6 +856,8 @@ app.post('/api/bookings', requireSupabase, async (req, res) => {
       discountAmount = Math.min(basePrice, Number(dVal.toFixed(2)));
     }
     const finalPrice = Math.max(0, Number((basePrice - discountAmount).toFixed(2)));
+    const paidNow = Math.min(finalPrice, Math.max(0, Number(advancePaid) || 0));
+    const balanceDue = Math.max(0, Number((finalPrice - paidNow).toFixed(2)));
 
     const { data: created, error: insErr } = await supabase
       .from('bookings')
@@ -866,7 +874,9 @@ app.post('/api/bookings', requireSupabase, async (req, res) => {
         discount_value: dVal,
         discount_amount: discountAmount,
         final_price: finalPrice,
-        status: 'Confirmed',
+        advance_paid: paidNow,
+        balance_due: balanceDue,
+        status: 'Booked',
         notes: String(notes).trim()
       })
       .select('*, products(name, category, type, color, storage_location, image_url)')
@@ -897,6 +907,20 @@ app.patch('/api/bookings/:id', requireSupabase, async (req, res) => {
     const collectionDate = isValidDateStr(req.body.collectionDate) ? req.body.collectionDate : existing.collection_date;
     const returnDate = isValidDateStr(req.body.returnDate) ? req.body.returnDate : existing.return_date;
     const notes = req.body.notes !== undefined ? String(req.body.notes).trim() : existing.notes;
+    const finalPrice = Number(existing.final_price || 0);
+    let advancePaid = Number(existing.advance_paid || 0);
+    let balanceDue =
+      existing.balance_due !== undefined && existing.balance_due !== null
+        ? Number(existing.balance_due)
+        : Math.max(0, finalPrice - advancePaid);
+
+    if (req.body.collectRemaining === true) {
+      advancePaid = finalPrice;
+      balanceDue = 0;
+    } else if (req.body.advancePaid !== undefined && req.body.advancePaid !== '') {
+      advancePaid = Math.min(finalPrice, Math.max(0, Number(req.body.advancePaid) || 0));
+      balanceDue = Math.max(0, Number((finalPrice - advancePaid).toFixed(2)));
+    }
 
     if (collectionDate > returnDate) {
       return res.status(400).json({ error: 'Collection date cannot be after return date' });
@@ -919,6 +943,8 @@ app.patch('/api/bookings/:id', requireSupabase, async (req, res) => {
         function_date: functionDate,
         collection_date: collectionDate,
         return_date: returnDate,
+        advance_paid: advancePaid,
+        balance_due: balanceDue,
         notes
       })
       .eq('id', id)

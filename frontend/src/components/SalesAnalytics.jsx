@@ -146,16 +146,17 @@ export default function SalesAnalytics({ bookings }) {
           gap: 12
         }}
       >
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'nowrap', width: '100%' }}>
           {[
             { id: 'daily', label: 'Daily' },
             { id: 'weekly', label: 'Weekly' },
             { id: 'monthly', label: 'Monthly' },
-            { id: 'range', label: 'Custom Range' }
+            { id: 'range', label: 'Range' }
           ].map((opt) => (
             <button
               key={opt.id}
               className={`btn btn-sm ${period === opt.id ? 'btn-primary' : 'btn-outline'}`}
+              style={{ flex: 1, padding: '6px 8px', fontSize: '0.78rem' }}
               onClick={() => setPeriod(opt.id)}
             >
               {opt.label}
@@ -183,7 +184,7 @@ export default function SalesAnalytics({ bookings }) {
       </div>
 
       {/* KPI Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 14 }}>
+      <div className="kpi-grid">
         <div className="card" style={{ padding: 18 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--ink-muted)', fontSize: '0.8rem', fontWeight: 600 }}>
             <span>Total Revenue</span>
@@ -305,7 +306,7 @@ export default function SalesAnalytics({ bookings }) {
       </div>
 
       {/* Category Breakdown & Top Products */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 18 }}>
+      <div className="analytics-split">
         <div className="card">
           <h3 style={{ marginTop: 0, marginBottom: 14 }}>Sales by Category</h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>

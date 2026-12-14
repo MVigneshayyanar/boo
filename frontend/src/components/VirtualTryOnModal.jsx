@@ -26,7 +26,7 @@ export default function VirtualTryOnModal({ products = [], onClose }) {
   const [selectedByType, setSelectedByType] = useState({}); // { [type]: product }
   const [searchQuery, setSearchQuery] = useState('');
   const [activeType, setActiveType] = useState('All');
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(true);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -198,7 +198,7 @@ export default function VirtualTryOnModal({ products = [], onClose }) {
           {step === 1 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {/* Type Filter Pills */}
-              <div style={{ display: 'flex', gap: 5, overflowX: 'auto', paddingBottom: 2 }}>
+              <div className="no-scrollbar" style={{ display: 'flex', gap: 6, overflowX: 'auto', paddingBottom: 2 }}>
                 {typeOptions.map((t) => (
                   <button
                     key={t}
@@ -225,7 +225,7 @@ export default function VirtualTryOnModal({ products = [], onClose }) {
                     border: '1px solid var(--border)',
                     fontSize: '0.85rem'
                   }}
-                  placeholder="Search #code, name, type, color... (click to browse)"
+                  placeholder="Search #code, name, color..."
                   value={searchQuery}
                   onFocus={() => setPickerOpen(true)}
                   onChange={(e) => {

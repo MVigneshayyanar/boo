@@ -21,6 +21,8 @@ export default function InvoiceModal({ store, booking, bookings, onClose }) {
   const totalBase = list.reduce((sum, b) => sum + Number(b.basePrice || 0), 0);
   const totalDiscount = list.reduce((sum, b) => sum + Number(b.discountAmount || 0), 0);
   const totalFinal = list.reduce((sum, b) => sum + Number(b.finalPrice || 0), 0);
+  const totalAdvance = list.reduce((sum, b) => sum + Number(b.advancePaid || 0), 0);
+  const totalBalance = Math.max(0, Number((totalFinal - totalAdvance).toFixed(2)));
 
   function generatePdfDoc() {
     const doc = new jsPDF({ unit: 'pt', format: 'a4' });
@@ -136,7 +138,23 @@ export default function InvoiceModal({ store, booking, bookings, onClose }) {
     doc.setFontSize(13);
     doc.setTextColor(140, 98, 29);
     doc.text(`Total Payable: ${formatPdfCurrency(totalFinal)}`, pageW - margin, y + 8, { align: 'right' });
-    y += 32;
+    y += 24;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10.5);
+    doc.setTextColor(23, 107, 80);
+    doc.text(`Advance Paid: ${formatPdfCurrency(totalAdvance)}`, pageW - margin, y, { align: 'right' });
+    y += 16;
+
+    doc.setFont('helvetica', 'bold');
+    if (totalBalance > 0) {
+      doc.setTextColor(180, 35, 24);
+      doc.text(`Balance Due at Pickup: ${formatPdfCurrency(totalBalance)}`, pageW - margin, y, { align: 'right' });
+    } else {
+      doc.setTextColor(23, 107, 80);
+      doc.text('PAID IN FULL', pageW - margin, y, { align: 'right' });
+    }
+    y += 28;
 
     if (store.description) {
       doc.setFont('helvetica', 'normal');
@@ -265,16 +283,26 @@ export default function InvoiceModal({ store, booking, bookings, onClose }) {
             </table>
 
             {/* Totals */}
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6, fontSize: '0.9rem' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 5, fontSize: '0.88rem' }}>
               <div>Subtotal: <strong>{formatCurrency(totalBase)}</strong></div>
               {totalDiscount > 0 && (
                 <div style={{ color: 'var(--emerald)' }}>
                   Discount: <strong>-{formatCurrency(totalDiscount)}</strong>
                 </div>
               )}
-              <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--gold-dark)', borderTop: '1px solid var(--border)', paddingTop: 6 }}>
+              <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--gold-dark)', borderTop: '1px solid var(--border)', paddingTop: 6 }}>
                 Total Payable: {formatCurrency(totalFinal)}
               </div>
+              <div style={{ color: 'var(--emerald)' }}>
+                Advance Paid: <strong>{formatCurrency(totalAdvance)}</strong>
+              </div>
+              {totalBalance > 0 ? (
+                <div style={{ color: 'var(--danger)', fontWeight: 700 }}>
+                  Balance Due at Pickup: {formatCurrency(totalBalance)}
+                </div>
+              ) : (
+                <span className="badge badge-green">Paid in Full</span>
+              )}
             </div>
 
             {store.description && (

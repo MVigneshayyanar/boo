@@ -37,6 +37,18 @@ export function daysBetween(dateA, dateB) {
   return Math.round((t2 - t1) / (1000 * 60 * 60 * 24));
 }
 
+export function formatDate(dateStr) {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr || '-';
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC'
+  });
+}
+
 export function formatCurrency(amount) {
   if (amount === null || amount === undefined || Number.isNaN(Number(amount))) return '-';
   return new Intl.NumberFormat('en-IN', {

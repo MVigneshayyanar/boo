@@ -51,13 +51,17 @@ create table if not exists public.bookings (
   discount_value numeric(12, 2) not null default 0,
   discount_amount numeric(12, 2) not null default 0,
   final_price numeric(12, 2) not null,
-  status text not null default 'Confirmed',
+  advance_paid numeric(12, 2) not null default 0,
+  balance_due numeric(12, 2) not null default 0,
+  status text not null default 'Booked',
   notes text not null default '',
   created_at timestamptz not null default now()
 );
 
--- Add store_id if migrating from an existing bookings table
+-- Add store_id & payment columns if migrating from an existing bookings table
 alter table public.bookings add column if not exists store_id bigint references public.stores(id) on delete cascade;
+alter table public.bookings add column if not exists advance_paid numeric(12, 2) not null default 0;
+alter table public.bookings add column if not exists balance_due numeric(12, 2) not null default 0;
 
 create index if not exists idx_products_store on public.products (store_id);
 create index if not exists idx_bookings_store_dates on public.bookings (store_id, return_date, status);
