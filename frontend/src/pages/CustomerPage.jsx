@@ -567,7 +567,49 @@ export default function CustomerPage() {
       )}
 
       {showTryOn && (
-        <VirtualTryOnModal products={products} onClose={() => setShowTryOn(false)} />
+        <div className="modal-backdrop" onClick={() => setShowTryOn(false)}>
+          <div className="modal" style={{ maxWidth: 380, textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2 style={{ fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: 7 }}>
+                <Sparkles size={17} color="var(--gold)" /> Virtual Try-On
+              </h2>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => setShowTryOn(false)}>
+                <X size={14} /> Close
+              </button>
+            </div>
+            <div className="modal-body" style={{ padding: '24px 20px' }}>
+              <div
+                style={{
+                  width: 56,
+                  height: 56,
+                  borderRadius: '50%',
+                  background: 'var(--gold-soft)',
+                  color: 'var(--gold-dark)',
+                  display: 'grid',
+                  placeItems: 'center',
+                  margin: '0 auto 12px'
+                }}
+              >
+                <Sparkles size={26} />
+              </div>
+              <span className="badge badge-gold" style={{ marginBottom: 10 }}>
+                Coming Soon
+              </span>
+              <h3 style={{ margin: '6px 0 8px', fontSize: '1.1rem' }}>Stay Tuned!</h3>
+              <p style={{ margin: '0 0 18px', fontSize: '0.86rem', color: 'var(--ink-muted)', lineHeight: 1.5 }}>
+                AI Virtual Try-On is launching soon. Soon you will be able to preview jewelry on yourself live before booking.
+              </p>
+              <button
+                type="button"
+                className="btn btn-gold"
+                style={{ width: '100%' }}
+                onClick={() => setShowTryOn(false)}
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Floating Round Cart Button (Customer Side) */}
